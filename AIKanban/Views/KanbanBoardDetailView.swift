@@ -4,6 +4,10 @@ import SwiftUI
 struct KanbanBoardDetailView: View {
     let board: Board
     let modelContext: ModelContext
+    @State private var isShowingAddTaskDialog = false
+    @State private var newTaskTitle = ""
+    @State private var newTaskPrompt = ""
+    @State private var taskCreationErrorMessage: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -19,6 +23,45 @@ struct KanbanBoardDetailView: View {
             }
         }
         .navigationTitle(board.name)
+        .sheet(isPresented: $isShowingAddTaskDialog) {
+            NavigationStack {
+                Form {
+                    TextField("Title", text: $newTaskTitle)
+
+                    Section("Prompt") {
+                        TextEditor(text: $newTaskPrompt)
+                            .frame(minHeight: 140)
+                    }
+                }
+                .navigationTitle("New Task")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            resetAddTaskForm()
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Create") {
+                            createTask()
+                        }
+                        .disabled(!canCreateTask)
+                    }
+                }
+            }
+            .frame(minWidth: 540, minHeight: 320)
+        }
+        .alert("Could Not Create Task", isPresented: Binding(
+            get: { taskCreationErrorMessage != nil },
+            set: { isPresented in
+                if !isPresented {
+                    taskCreationErrorMessage = nil
+                }
+            }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(taskCreationErrorMessage ?? "Unknown error")
+        }
     }
 
     @ViewBuilder
@@ -30,6 +73,16 @@ struct KanbanBoardDetailView: View {
                 Text(status.displayTitle)
                     .font(.headline)
                 Spacer()
+                if status == .todo {
+                    Button {
+                        isShowingAddTaskDialog = true
+                    } label: {
+                        Label("Add Task", systemImage: "plus")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Add Task")
+                }
                 Text("\(tasks.count)")
                     .font(.caption.bold())
                     .padding(.horizontal, 8)
@@ -112,5 +165,34 @@ struct KanbanBoardDetailView: View {
         }
 
         return acceptedAny
+    }
+
+    private var canCreateTask: Bool {
+        !newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        && !newTaskPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func createTask() {
+        let title = newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = newTaskPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, !prompt.isEmpty else { return }
+
+        do {
+            _ = try TaskItem.create(
+                title: title,
+                details: prompt,
+                board: board,
+                modelContext: modelContext
+            )
+            resetAddTaskForm()
+        } catch {
+            taskCreationErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func resetAddTaskForm() {
+        newTaskTitle = ""
+        newTaskPrompt = ""
+        isShowingAddTaskDialog = false
     }
 }

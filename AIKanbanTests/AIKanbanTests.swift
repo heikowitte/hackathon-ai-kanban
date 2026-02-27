@@ -32,6 +32,25 @@ struct AIKanbanTests {
     }
 
     @MainActor
+    @Test func taskCreateStoresPromptInDetailsAndStartsInTodo() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Prompt Board", folderBookmark: Data([0x03]), modelContext: context)
+
+        let task = try TaskItem.create(
+            title: "Write release notes",
+            details: "Generate release notes from commits and summarize key changes.",
+            board: board,
+            modelContext: context
+        )
+
+        #expect(task.title == "Write release notes")
+        #expect(task.details == "Generate release notes from commits and summarize key changes.")
+        #expect(task.status == .todo)
+        #expect(task.board?.id == board.id)
+    }
+
+    @MainActor
     @Test func relationshipsAndCascadeDelete() throws {
         let container = try makeInMemoryContainer()
         let context = ModelContext(container)

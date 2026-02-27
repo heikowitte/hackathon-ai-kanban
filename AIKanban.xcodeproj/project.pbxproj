@@ -20,7 +20,6 @@
 		4205FA552F4ED5050080C542 /* AIKanban.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AIKanban.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4205FA642F4ED5070080C542 /* AIKanbanTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AIKanbanTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D87D0C0F2F518A9D0052FB2D /* AIKanban.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; path = AIKanban.xcodeproj; sourceTree = "<group>"; };
-		D87D0C4E2F519F5D0052FB2D /* AIKanban.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; path = AIKanban.xcodeproj; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -76,11 +75,6 @@
 			isa = PBXGroup;
 			children = (
 			);
-			name = Products;
-			sourceTree = "<group>";
-		};
-		D87D0C532F519F5D0052FB2D /* Products */ = {
-			isa = PBXGroup;
 			name = Products;
 			sourceTree = "<group>";
 		};
@@ -167,10 +161,6 @@
 				{
 					ProductGroup = D87D0C142F518A9D0052FB2D /* Products */;
 					ProjectRef = D87D0C0F2F518A9D0052FB2D /* AIKanban.xcodeproj */;
-				},
-				{
-					ProductGroup = D87D0C532F519F5D0052FB2D /* Products */;
-					ProjectRef = D87D0C4E2F519F5D0052FB2D /* AIKanban.xcodeproj */;
 				},
 			);
 			projectRoot = "";
