@@ -14,15 +14,20 @@ struct KanbanBoardDetailView: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let boardPadding: CGFloat = 16
+            let columnBottomPadding: CGFloat = 20
+            let columnHeight = max(220, geometry.size.height - (boardPadding * 2) - columnBottomPadding)
+
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 16) {
                     ForEach(TaskStatus.orderedKanbanStates, id: \.self) { status in
                         kanbanColumn(for: status)
                             .frame(width: 280)
-                            .frame(minHeight: geometry.size.height)
+                            .frame(height: columnHeight, alignment: .top)
+                            .padding(.bottom, 20)
                     }
                 }
-                .padding()
+                .padding(boardPadding)
             }
         }
         .navigationTitle(board.name)
@@ -125,20 +130,23 @@ struct KanbanBoardDetailView: View {
                     .clipShape(Capsule())
             }
 
-            if tasks.isEmpty {
-                Text("No tasks")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 8)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(tasks) { task in
-                        taskCard(task: task)
+            ScrollView(.vertical) {
+                if tasks.isEmpty {
+                    Text("No tasks")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(tasks) { task in
+                            taskCard(task: task)
+                        }
                     }
                 }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
-        .frame(maxHeight: .infinity, alignment: .top)
         .padding()
         .background(.thinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
