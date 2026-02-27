@@ -121,6 +121,31 @@ struct AIKanbanTests {
     }
 
     @MainActor
+    @Test func updateTaskDetailsOnlyAllowedInTodo() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Edit Details", folderBookmark: Data(), modelContext: context)
+        let task = try TaskItem.create(title: "T-Edit", details: "Original details", board: board, modelContext: context)
+
+        let updatedInTodo = try TaskItem.updateDetails("Updated details", for: task, modelContext: context)
+        #expect(updatedInTodo)
+        #expect(task.details == "Updated details")
+
+        let noOp = try TaskItem.updateDetails("Updated details", for: task, modelContext: context)
+        #expect(!noOp)
+        #expect(task.details == "Updated details")
+
+        let blank = try TaskItem.updateDetails("   ", for: task, modelContext: context)
+        #expect(!blank)
+        #expect(task.details == "Updated details")
+
+        _ = try TaskItem.start(task, modelContext: context)
+        let updatedInProgress = try TaskItem.updateDetails("Should fail", for: task, modelContext: context)
+        #expect(!updatedInProgress)
+        #expect(task.details == "Updated details")
+    }
+
+    @MainActor
     @Test func sendFeedbackRequiresSession() throws {
         let container = try makeInMemoryContainer()
         let context = ModelContext(container)

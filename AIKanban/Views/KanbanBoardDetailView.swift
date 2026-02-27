@@ -7,6 +7,9 @@ struct KanbanBoardDetailView: View {
     @State private var isShowingAddTaskDialog = false
     @State private var newTaskTitle = ""
     @State private var newTaskPrompt = ""
+    @State private var isShowingEditTaskDialog = false
+    @State private var taskBeingEditedID: UUID?
+    @State private var editedTaskDetails = ""
     @State private var taskCreationErrorMessage: String?
 
     var body: some View {
@@ -45,6 +48,37 @@ struct KanbanBoardDetailView: View {
                             createTask()
                         }
                         .disabled(!canCreateTask)
+                    }
+                }
+            }
+            .frame(minWidth: 540, minHeight: 320)
+        }
+        .sheet(isPresented: $isShowingEditTaskDialog) {
+            NavigationStack {
+                Form {
+                    if let taskBeingEdited {
+                        Section("Task") {
+                            Text(taskBeingEdited.title)
+                        }
+                    }
+
+                    Section("Details") {
+                        TextEditor(text: $editedTaskDetails)
+                            .frame(minHeight: 180)
+                    }
+                }
+                .navigationTitle("Edit Task Details")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            resetEditTaskForm()
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            saveTaskDetailsEdit()
+                        }
+                        .disabled(!canSaveTaskDetails)
                     }
                 }
             }
@@ -115,8 +149,27 @@ struct KanbanBoardDetailView: View {
 
     private func taskCard(task: TaskItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(task.title)
-                .font(.subheadline.weight(.semibold))
+            HStack(alignment: .top, spacing: 8) {
+                Text(task.title)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                if task.status == .todo {
+                    Button {
+                        beginEditTask(task)
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Edit Task Details")
+                }
+            }
+
+            if task.status == .todo && !task.details.isEmpty {
+                Text(task.details)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
 
             if let lastAgentMessage = task.lastAgentMessage, !lastAgentMessage.isEmpty {
                 Text(lastAgentMessage)
@@ -172,6 +225,18 @@ struct KanbanBoardDetailView: View {
         && !newTaskPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var taskBeingEdited: TaskItem? {
+        guard let taskBeingEditedID else { return nil }
+        return board.tasks.first(where: { $0.id == taskBeingEditedID })
+    }
+
+    private var canSaveTaskDetails: Bool {
+        guard let taskBeingEdited else { return false }
+        guard taskBeingEdited.status == .todo else { return false }
+        let trimmedDetails = editedTaskDetails.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmedDetails.isEmpty && trimmedDetails != taskBeingEdited.details
+    }
+
     private func createTask() {
         let title = newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let prompt = newTaskPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -194,5 +259,33 @@ struct KanbanBoardDetailView: View {
         newTaskTitle = ""
         newTaskPrompt = ""
         isShowingAddTaskDialog = false
+    }
+
+    private func beginEditTask(_ task: TaskItem) {
+        guard task.status == .todo else { return }
+        taskBeingEditedID = task.id
+        editedTaskDetails = task.details
+        isShowingEditTaskDialog = true
+    }
+
+    private func saveTaskDetailsEdit() {
+        guard let taskBeingEdited else { return }
+
+        do {
+            _ = try TaskItem.updateDetails(
+                editedTaskDetails,
+                for: taskBeingEdited,
+                modelContext: modelContext
+            )
+            resetEditTaskForm()
+        } catch {
+            taskCreationErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func resetEditTaskForm() {
+        editedTaskDetails = ""
+        taskBeingEditedID = nil
+        isShowingEditTaskDialog = false
     }
 }

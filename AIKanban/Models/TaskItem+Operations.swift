@@ -36,6 +36,22 @@ extension TaskItem {
     }
 
     @MainActor
+    static func updateDetails(
+        _ details: String,
+        for task: TaskItem,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        guard task.status == .todo else { return false }
+        let trimmedDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedDetails.isEmpty else { return false }
+        guard task.details != trimmedDetails else { return false }
+        task.details = trimmedDetails
+        task.updatedAt = Date()
+        try modelContext.save()
+        return true
+    }
+
+    @MainActor
     static func sendFeedback(
         _ feedback: String,
         for task: TaskItem,
