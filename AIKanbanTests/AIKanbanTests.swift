@@ -19,8 +19,12 @@ struct AIKanbanTests {
         let board = try Board.create(name: "Team Board", folderBookmark: Data([0x01]), modelContext: context)
         let task = try TaskItem.create(title: "Build parser", details: "Implement JSONL parser", board: board, modelContext: context)
         let log = try LogEntry.append(to: task, role: .user, text: "Started manually", modelContext: context)
+        let fetchedBoards = try context.fetch(FetchDescriptor<Board>())
+        let fetchedBoard = try #require(fetchedBoards.first)
 
         #expect(board.name == "Team Board")
+        #expect(!board.folderBookmark.isEmpty)
+        #expect(fetchedBoard.folderBookmark == Data([0x01]))
         #expect(task.status == .todo)
         #expect(task.sessionState == .none)
         #expect(task.createdAt <= task.updatedAt)
