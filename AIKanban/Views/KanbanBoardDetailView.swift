@@ -186,6 +186,11 @@ struct KanbanBoardDetailView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(.quaternary)
         )
+        .contextMenu {
+            Button("Duplicate") {
+                cloneTaskInstructions(task)
+            }
+        }
         .draggable(TaskDragPayload(taskID: task.id, sourceStatus: task.status))
     }
 
@@ -287,5 +292,17 @@ struct KanbanBoardDetailView: View {
         editedTaskDetails = ""
         taskBeingEditedID = nil
         isShowingEditTaskDialog = false
+    }
+
+    private func cloneTaskInstructions(_ task: TaskItem) {
+        do {
+            _ = try TaskItem.cloneInstructions(
+                from: task,
+                in: board,
+                modelContext: modelContext
+            )
+        } catch {
+            taskCreationErrorMessage = error.localizedDescription
+        }
     }
 }

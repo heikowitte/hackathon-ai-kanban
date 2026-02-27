@@ -24,6 +24,22 @@ extension TaskItem {
     }
 
     @MainActor
+    static func cloneInstructions(
+        from task: TaskItem,
+        in board: Board,
+        modelContext: ModelContext
+    ) throws -> TaskItem {
+        let existingTitles = board.tasks.map(\.title)
+        let clonedTitle = nextClonedTitle(for: task.title, existingTitles: existingTitles)
+        return try create(
+            title: clonedTitle,
+            details: task.details,
+            board: board,
+            modelContext: modelContext
+        )
+    }
+
+    @MainActor
     static func start(
         _ task: TaskItem,
         modelContext: ModelContext
@@ -261,5 +277,46 @@ extension TaskItem {
     ) throws {
         let entry = LogEntry(timestamp: Date(), role: role, text: text, task: task)
         modelContext.insert(entry)
+    }
+
+    private static func nextClonedTitle(for originalTitle: String, existingTitles: [String]) -> String {
+        let trimmedOriginal = originalTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedOriginal.isEmpty else { return "Task 2" }
+
+        let baseTitle = baseCloneTitle(from: trimmedOriginal)
+        let pattern = #"^"# + NSRegularExpression.escapedPattern(for: baseTitle) + #"\s+(\d+)$"#
+        let regex = try? NSRegularExpression(pattern: pattern)
+
+        var highestSuffix = existingTitles.contains(baseTitle) ? 1 : 0
+
+        for title in existingTitles {
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let regex else { continue }
+            let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+            guard let match = regex.firstMatch(in: trimmed, options: [], range: range),
+                  match.numberOfRanges > 1,
+                  let suffixRange = Range(match.range(at: 1), in: trimmed),
+                  let suffix = Int(trimmed[suffixRange]) else {
+                continue
+            }
+            highestSuffix = max(highestSuffix, suffix)
+        }
+
+        return "\(baseTitle) \(max(highestSuffix + 1, 2))"
+    }
+
+    private static func baseCloneTitle(from title: String) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pattern = #"^(.*?)(?:\s+(\d+))$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return trimmed }
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        guard let match = regex.firstMatch(in: trimmed, options: [], range: range),
+              match.numberOfRanges > 1,
+              let baseRange = Range(match.range(at: 1), in: trimmed) else {
+            return trimmed
+        }
+
+        let base = String(trimmed[baseRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return base.isEmpty ? trimmed : base
     }
 }

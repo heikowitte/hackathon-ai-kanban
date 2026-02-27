@@ -146,6 +146,34 @@ struct AIKanbanTests {
     }
 
     @MainActor
+    @Test func cloneInstructionsCreatesTodoTaskWithIncrementedTitle() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Clone", folderBookmark: Data(), modelContext: context)
+
+        let original = try TaskItem.create(
+            title: "Draft release notes",
+            details: "Summarize commits and call out breaking changes.",
+            board: board,
+            modelContext: context
+        )
+        _ = try TaskItem.create(
+            title: "Draft release notes 2",
+            details: "Other",
+            board: board,
+            modelContext: context
+        )
+
+        let clone = try TaskItem.cloneInstructions(from: original, in: board, modelContext: context)
+
+        #expect(clone.id != original.id)
+        #expect(clone.title == "Draft release notes 3")
+        #expect(clone.details == original.details)
+        #expect(clone.status == .todo)
+        #expect(clone.board?.id == board.id)
+    }
+
+    @MainActor
     @Test func sendFeedbackRequiresSession() throws {
         let container = try makeInMemoryContainer()
         let context = ModelContext(container)
