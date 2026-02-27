@@ -22,4 +22,18 @@ extension Board {
         modelContext.delete(board)
         try modelContext.save()
     }
+
+    @MainActor
+    static func rename(
+        _ board: Board,
+        to name: String,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else { return false }
+        guard board.name != trimmedName else { return false }
+        board.name = trimmedName
+        try modelContext.save()
+        return true
+    }
 }

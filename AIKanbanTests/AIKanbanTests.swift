@@ -72,6 +72,25 @@ struct AIKanbanTests {
     }
 
     @MainActor
+    @Test func boardRenameTransitionsAndValidation() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+
+        let board = try Board.create(name: "Original", folderBookmark: Data([0xAB]), modelContext: context)
+        let renamed = try Board.rename(board, to: "Renamed", modelContext: context)
+        #expect(renamed)
+        #expect(board.name == "Renamed")
+
+        let unchanged = try Board.rename(board, to: "Renamed", modelContext: context)
+        #expect(!unchanged)
+        #expect(board.name == "Renamed")
+
+        let blank = try Board.rename(board, to: "   ", modelContext: context)
+        #expect(!blank)
+        #expect(board.name == "Renamed")
+    }
+
+    @MainActor
     @Test func userTransitionsValidAndInvalid() throws {
         let container = try makeInMemoryContainer()
         let context = ModelContext(container)

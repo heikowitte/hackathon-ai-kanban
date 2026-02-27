@@ -17,6 +17,12 @@ struct ContentView: View {
     @State private var newBoardName = ""
     @State private var selectedBoardFolderURL: URL?
     @State private var creationErrorMessage: String?
+    @State private var boardActionErrorMessage: String?
+    @State private var isShowingRenameBoardDialog = false
+    @State private var boardBeingRenamedID: UUID?
+    @State private var renameBoardName = ""
+    @State private var isShowingDeleteBoardConfirmation = false
+    @State private var boardPendingDeleteID: UUID?
 
     var body: some View {
         NavigationSplitView {
@@ -29,6 +35,14 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                     .tag(board.id)
+                    .contextMenu {
+                        Button("Rename Board") {
+                            beginRename(board)
+                        }
+                        Button("Delete Board", role: .destructive) {
+                            beginDelete(board)
+                        }
+                    }
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
@@ -87,6 +101,41 @@ struct ContentView: View {
             }
             .frame(minWidth: 500, minHeight: 220)
         }
+        .sheet(isPresented: $isShowingRenameBoardDialog) {
+            NavigationStack {
+                Form {
+                    TextField("Board name", text: $renameBoardName)
+                }
+                .padding()
+                .navigationTitle("Rename Board")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            resetRenameBoardForm()
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            renameBoard()
+                        }
+                        .disabled(!canRenameBoard)
+                    }
+                }
+            }
+            .frame(minWidth: 420, minHeight: 180)
+        }
+        .confirmationDialog(
+            "Delete Board?",
+            isPresented: $isShowingDeleteBoardConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Board", role: .destructive) {
+                deletePendingBoard()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes the board and all its tasks.")
+        }
         .alert("Could Not Create Board", isPresented: Binding(
             get: { creationErrorMessage != nil },
             set: { isPresented in
@@ -98,6 +147,18 @@ struct ContentView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(creationErrorMessage ?? "Unknown error")
+        }
+        .alert("Board Action Failed", isPresented: Binding(
+            get: { boardActionErrorMessage != nil },
+            set: { isPresented in
+                if !isPresented {
+                    boardActionErrorMessage = nil
+                }
+            }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(boardActionErrorMessage ?? "Unknown error")
         }
         .onAppear {
             if selectedBoardID == nil {
@@ -117,6 +178,17 @@ struct ContentView: View {
 
     private var canCreateBoard: Bool {
         !newBoardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && selectedBoardFolderURL != nil
+    }
+
+    private var boardBeingRenamed: Board? {
+        guard let boardBeingRenamedID else { return nil }
+        return boards.first(where: { $0.id == boardBeingRenamedID })
+    }
+
+    private var canRenameBoard: Bool {
+        let trimmedName = renameBoardName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let boardBeingRenamed else { return false }
+        return !trimmedName.isEmpty && trimmedName != boardBeingRenamed.name
     }
 
     private func createBoard() {
@@ -159,6 +231,56 @@ struct ContentView: View {
         newBoardName = ""
         selectedBoardFolderURL = nil
         isShowingCreateBoardDialog = false
+    }
+
+    private func beginRename(_ board: Board) {
+        boardBeingRenamedID = board.id
+        renameBoardName = board.name
+        isShowingRenameBoardDialog = true
+    }
+
+    private func renameBoard() {
+        guard let boardBeingRenamed else { return }
+
+        do {
+            _ = try Board.rename(
+                boardBeingRenamed,
+                to: renameBoardName,
+                modelContext: modelContext
+            )
+            resetRenameBoardForm()
+        } catch {
+            boardActionErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func resetRenameBoardForm() {
+        renameBoardName = ""
+        boardBeingRenamedID = nil
+        isShowingRenameBoardDialog = false
+    }
+
+    private func beginDelete(_ board: Board) {
+        boardPendingDeleteID = board.id
+        isShowingDeleteBoardConfirmation = true
+    }
+
+    private func deletePendingBoard() {
+        guard let boardPendingDeleteID else { return }
+        guard let board = boards.first(where: { $0.id == boardPendingDeleteID }) else { return }
+
+        let deletedSelectedBoard = selectedBoardID == board.id
+        if deletedSelectedBoard {
+            selectedBoardID = boards.first(where: { $0.id != board.id })?.id
+        }
+
+        do {
+            try Board.delete(board, modelContext: modelContext)
+        } catch {
+            boardActionErrorMessage = error.localizedDescription
+        }
+
+        self.boardPendingDeleteID = nil
     }
 }
 
