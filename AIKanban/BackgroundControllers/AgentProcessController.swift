@@ -150,8 +150,13 @@ actor AgentProcessController: AgentProcessControlling {
         if let sessionID = request.sessionID, !sessionID.isEmpty {
             return [
                 "exec",
+                "--sandbox",
+                "workspace-write",
                 "resume",
                 "--json",
+                "--skip-git-repo-check",
+                "-C",
+                boardFolderURL.path(percentEncoded: false),
                 sessionID,
                 request.prompt,
             ]
@@ -159,6 +164,8 @@ actor AgentProcessController: AgentProcessControlling {
 
         return [
             "exec",
+            "--sandbox",
+            "workspace-write",
             "--json",
             "--skip-git-repo-check",
             "-C",
