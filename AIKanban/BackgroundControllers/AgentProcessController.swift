@@ -66,11 +66,13 @@ actor AgentProcessController: AgentProcessControlling {
             let process = try runner.start(
                 executablePath: codexExecutablePath,
                 arguments: arguments,
+                currentDirectoryURL: folderURL,
                 onStart: { pid in
                     eventHandler(.processStarted(pid: pid))
                 },
                 onStdoutLine: { line in
                     queue.async {
+                        NSLog("AIKanban Agent raw stdout: %@", line)
                         let mapping = mapper.consumeCodexEnvelopeLine(line)
 
                         if let sessionID = mapping.sessionID {
@@ -92,6 +94,7 @@ actor AgentProcessController: AgentProcessControlling {
                         }
 
                         for invalidLine in mapping.invalidEventLines {
+                            NSLog("AIKanban Agent error: Invalid agent event line: %@", invalidLine)
                             eventHandler(.systemLog("Invalid agent event line: \(invalidLine)"))
                         }
                     }
@@ -100,6 +103,7 @@ actor AgentProcessController: AgentProcessControlling {
                     let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty else { return }
                     queue.async {
+                        NSLog("AIKanban Agent raw stderr: %@", text)
                         eventHandler(.systemLog("Agent stderr: \(text)"))
                     }
                 },
@@ -115,6 +119,7 @@ actor AgentProcessController: AgentProcessControlling {
                         }
 
                         for invalidLine in remaining.invalidEventLines {
+                            NSLog("AIKanban Agent error: Invalid agent event line: %@", invalidLine)
                             eventHandler(.systemLog("Invalid agent event line: \(invalidLine)"))
                         }
 

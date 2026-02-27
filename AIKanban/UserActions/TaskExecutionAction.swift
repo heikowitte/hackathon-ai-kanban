@@ -144,6 +144,11 @@ enum TaskExecutionAction {
                                 modelContext: modelContext
                             )
                         } catch {
+                            NSLog(
+                                "AIKanban Agent error: Failed handling agent event for task %@: %@",
+                                taskID.uuidString,
+                                error.localizedDescription
+                            )
                             if let latestTask = findTask(taskID: taskID, in: board) {
                                 try? TaskItem.markAgentRunFailed(
                                     "Failed handling agent event: \(error.localizedDescription)",
@@ -156,6 +161,10 @@ enum TaskExecutionAction {
                 }
 
                 if !launched, let latestTask = findTask(taskID: taskID, in: board) {
+                    NSLog(
+                        "AIKanban Agent error: Duplicate run start rejected for task %@",
+                        taskID.uuidString
+                    )
                     try TaskItem.markAgentRunFailed(
                         "Agent run is already active for this task.",
                         for: latestTask,
@@ -163,6 +172,11 @@ enum TaskExecutionAction {
                     )
                 }
             } catch {
+                NSLog(
+                    "AIKanban Agent error: Unable to start run for task %@: %@",
+                    taskID.uuidString,
+                    error.localizedDescription
+                )
                 if let latestTask = findTask(taskID: taskID, in: board) {
                     try? TaskItem.markAgentRunFailed(
                         "Unable to start agent run: \(error.localizedDescription)",
@@ -198,12 +212,21 @@ enum TaskExecutionAction {
             guard task.status == .inProgress else { return }
 
             if exitCode != 0 {
+                NSLog(
+                    "AIKanban Agent error: Process exited with code %d for task %@",
+                    exitCode,
+                    taskID.uuidString
+                )
                 try TaskItem.markAgentRunFailed(
                     "Agent process exited with code \(exitCode).",
                     for: task,
                     modelContext: modelContext
                 )
             } else if !hadTerminalEvent {
+                NSLog(
+                    "AIKanban Agent error: Process exited without terminal event for task %@",
+                    taskID.uuidString
+                )
                 try TaskItem.markAgentRunFailed(
                     "Agent exited without terminal event.",
                     for: task,

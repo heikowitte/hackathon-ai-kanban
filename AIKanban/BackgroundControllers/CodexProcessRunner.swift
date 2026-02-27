@@ -4,6 +4,7 @@ protocol AgentProcessRunning {
     nonisolated func start(
         executablePath: String,
         arguments: [String],
+        currentDirectoryURL: URL?,
         onStart: @escaping (Int32) -> Void,
         onStdoutLine: @escaping (String) -> Void,
         onStderrLine: @escaping (String) -> Void,
@@ -17,6 +18,7 @@ final class CodexProcessRunner: AgentProcessRunning {
     nonisolated func start(
         executablePath: String,
         arguments: [String],
+        currentDirectoryURL: URL?,
         onStart: @escaping (Int32) -> Void,
         onStdoutLine: @escaping (String) -> Void,
         onStderrLine: @escaping (String) -> Void,
@@ -25,6 +27,7 @@ final class CodexProcessRunner: AgentProcessRunning {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
+        process.currentDirectoryURL = currentDirectoryURL
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
