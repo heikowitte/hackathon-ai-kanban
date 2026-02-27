@@ -12,6 +12,7 @@ import SwiftData
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Board.name) private var boards: [Board]
+    @State private var selectedBoardID: UUID?
     @State private var isShowingCreateBoardDialog = false
     @State private var newBoardName = ""
     @State private var selectedBoardFolderURL: URL?
@@ -19,7 +20,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            List {
+            List(selection: $selectedBoardID) {
                 ForEach(boards) { board in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(board.name)
@@ -27,6 +28,7 @@ struct ContentView: View {
                         Text("\(board.tasks.count) task(s)")
                             .foregroundStyle(.secondary)
                     }
+                    .tag(board.id)
                 }
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
@@ -40,7 +42,15 @@ struct ContentView: View {
                 }
             }
         } detail: {
-            Text("Kanban data model is ready. UI implementation is next.")
+            if let selectedBoard {
+                KanbanBoardDetailView(
+                    board: selectedBoard,
+                    modelContext: modelContext
+                )
+            } else {
+                Text("Select a board")
+                    .foregroundStyle(.secondary)
+            }
         }
         .sheet(isPresented: $isShowingCreateBoardDialog) {
             NavigationStack {
@@ -89,6 +99,20 @@ struct ContentView: View {
         } message: {
             Text(creationErrorMessage ?? "Unknown error")
         }
+        .onAppear {
+            if selectedBoardID == nil {
+                selectedBoardID = boards.first?.id
+            }
+        }
+        .onChange(of: boards.count) { _ in
+            if selectedBoardID == nil || selectedBoard == nil {
+                selectedBoardID = boards.first?.id
+            }
+        }
+    }
+
+    private var selectedBoard: Board? {
+        boards.first(where: { $0.id == selectedBoardID })
     }
 
     private var canCreateBoard: Bool {
@@ -106,11 +130,12 @@ struct ContentView: View {
                 relativeTo: nil
             )
 
-            _ = try Board.create(
+            let createdBoard = try Board.create(
                 name: trimmedName,
                 folderBookmark: bookmarkData,
                 modelContext: modelContext
             )
+            selectedBoardID = createdBoard.id
             resetCreateBoardForm()
         } catch {
             creationErrorMessage = error.localizedDescription

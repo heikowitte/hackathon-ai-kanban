@@ -100,6 +100,57 @@ struct AIKanbanTests {
     }
 
     @MainActor
+    @Test func kanbanDropAcceptanceRules() {
+        #expect(KanbanDropAction.canDrop(from: .todo, to: .inProgress))
+        #expect(KanbanDropAction.canDrop(from: .needsReview, to: .done))
+
+        #expect(!KanbanDropAction.canDrop(from: .todo, to: .done))
+        #expect(!KanbanDropAction.canDrop(from: .needsFeedback, to: .inProgress))
+        #expect(!KanbanDropAction.canDrop(from: .inProgress, to: .needsReview))
+    }
+
+    @MainActor
+    @Test func kanbanDropApplyTransitionsAndRejectsInvalid() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Kanban", folderBookmark: Data([0x02]), modelContext: context)
+
+        let todoTask = try TaskItem.create(title: "Todo", details: "d", board: board, modelContext: context)
+        let todoApplied = try KanbanDropAction.applyDrop(
+            taskID: todoTask.id,
+            to: .inProgress,
+            in: board,
+            modelContext: context
+        )
+        #expect(todoApplied)
+        #expect(todoTask.status == .inProgress)
+
+        let reviewTask = try TaskItem.create(title: "Review", details: "d", board: board, modelContext: context)
+        reviewTask.status = .needsReview
+        try context.save()
+
+        let reviewApplied = try KanbanDropAction.applyDrop(
+            taskID: reviewTask.id,
+            to: .done,
+            in: board,
+            modelContext: context
+        )
+        #expect(reviewApplied)
+        #expect(reviewTask.status == .done)
+        #expect(reviewTask.sessionState == .finished)
+
+        let invalidTask = try TaskItem.create(title: "Invalid", details: "d", board: board, modelContext: context)
+        let invalidApplied = try KanbanDropAction.applyDrop(
+            taskID: invalidTask.id,
+            to: .done,
+            in: board,
+            modelContext: context
+        )
+        #expect(!invalidApplied)
+        #expect(invalidTask.status == .todo)
+    }
+
+    @MainActor
     @Test func agentEventMapping() throws {
         let container = try makeInMemoryContainer()
         let context = ModelContext(container)
