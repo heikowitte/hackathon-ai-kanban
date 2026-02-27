@@ -29,7 +29,11 @@ enum KanbanDropAction {
 
         switch (task.status, targetStatus) {
         case (.todo, .inProgress):
-            return try TaskItem.start(task, modelContext: modelContext)
+            return try TaskExecutionAction.start(
+                taskID: task.id,
+                in: board,
+                modelContext: modelContext
+            )
         case (.needsReview, .done):
             return try TaskItem.approve(task, modelContext: modelContext)
         default:

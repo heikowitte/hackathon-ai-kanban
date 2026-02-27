@@ -238,6 +238,131 @@ struct AIKanbanTests {
         #expect(task.processIdentifier == nil)
     }
 
+    @Test func codexJSONMapperMapsSessionAndAgentEvents() throws {
+        var mapper = CodexJSONEventMapper()
+
+        let threadStart = #"{"type":"thread.started","thread_id":"session-123"}"#
+        let first = mapper.consumeCodexEnvelopeLine(threadStart)
+        #expect(first.sessionID == "session-123")
+        #expect(first.events.isEmpty)
+        #expect(first.invalidEventLines.isEmpty)
+
+        let assistantLine = #"{"type":"response.output_text.delta","delta":"{\"kind\":\"needsReview\",\"message\":\"Done\"}\n"}"#
+        let second = mapper.consumeCodexEnvelopeLine(assistantLine)
+        #expect(second.sessionID == nil)
+        #expect(second.events.count == 1)
+        #expect(second.events.first?.kind == .needsReview)
+        #expect(second.events.first?.message == "Done")
+        #expect(second.invalidEventLines.isEmpty)
+    }
+
+    @Test func codexJSONMapperReportsInvalidEventLines() {
+        var mapper = CodexJSONEventMapper()
+        let invalid = #"{"type":"response.output_text.delta","delta":"not-json\n"}"#
+        let result = mapper.consumeCodexEnvelopeLine(invalid)
+
+        #expect(result.events.isEmpty)
+        #expect(result.invalidEventLines == ["not-json"])
+    }
+
+    @MainActor
+    @Test func taskExecutionStartLaunchesAndSetsProcessIdentifier() async throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Exec", folderBookmark: Data([0x0A]), modelContext: context)
+        let task = try TaskItem.create(title: "Run task", details: "Do work", board: board, modelContext: context)
+        let controller = StubController(events: [.processStarted(pid: 4242)], shouldLaunch: true)
+
+        let started = try TaskExecutionAction.start(
+            taskID: task.id,
+            in: board,
+            modelContext: context,
+            controller: controller
+        )
+        #expect(started)
+
+        await controller.waitForLaunches(1)
+        try await waitFor { task.processIdentifier == 4242 }
+        #expect(task.status == .inProgress)
+    }
+
+    @MainActor
+    @Test func taskExecutionMarksFailedForNonZeroExit() async throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Exec2", folderBookmark: Data([0x0B]), modelContext: context)
+        let task = try TaskItem.create(title: "Run task", details: "Do work", board: board, modelContext: context)
+        let controller = StubController(
+            events: [
+                .processStarted(pid: 100),
+                .processExited(exitCode: 1, hadTerminalEvent: false),
+            ],
+            shouldLaunch: true
+        )
+
+        let started = try TaskExecutionAction.start(
+            taskID: task.id,
+            in: board,
+            modelContext: context,
+            controller: controller
+        )
+        #expect(started)
+
+        await controller.waitForLaunches(1)
+        try await waitFor { task.status == .needsFeedback && task.sessionState == .errored && task.processIdentifier == nil }
+    }
+
+    @MainActor
+    @Test func taskExecutionRejectsDuplicateStartForSameTask() async throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Exec3", folderBookmark: Data([0x0C]), modelContext: context)
+        let task = try TaskItem.create(title: "Run task", details: "Do work", board: board, modelContext: context)
+        let controller = StubController(events: [], shouldLaunch: true)
+
+        let first = try TaskExecutionAction.start(
+            taskID: task.id,
+            in: board,
+            modelContext: context,
+            controller: controller
+        )
+        #expect(first)
+
+        let second = try TaskExecutionAction.start(
+            taskID: task.id,
+            in: board,
+            modelContext: context,
+            controller: controller
+        )
+        #expect(!second)
+        await controller.waitForLaunches(1)
+    }
+
+    @MainActor
+    @Test func sendFeedbackWithoutSessionDoesNotLaunchProcess() async throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Exec4", folderBookmark: Data([0x0D]), modelContext: context)
+        let task = try TaskItem.create(title: "Run task", details: "Do work", board: board, modelContext: context)
+        task.status = .needsFeedback
+        task.sessionId = nil
+        try context.save()
+        let controller = StubController(events: [], shouldLaunch: true)
+
+        let sent = try TaskExecutionAction.sendFeedback(
+            "more details",
+            taskID: task.id,
+            in: board,
+            modelContext: context,
+            controller: controller
+        )
+        #expect(!sent)
+        #expect(task.status == .needsFeedback)
+        #expect(task.lastAgentMessage == "Session missing/invalid. Restart task.")
+        let launches = await controller.launchCount
+        #expect(launches == 0)
+    }
+
     @MainActor
     private func makeInMemoryContainer() throws -> ModelContainer {
         let schema = Schema([Board.self, TaskItem.self, LogEntry.self])
@@ -245,3 +370,48 @@ struct AIKanbanTests {
         return try ModelContainer(for: schema, configurations: [configuration])
     }
 }
+
+private actor StubController: AgentProcessControlling {
+    private(set) var launchCount = 0
+    private let events: [AgentControllerEvent]
+    private let shouldLaunch: Bool
+
+    init(events: [AgentControllerEvent], shouldLaunch: Bool) {
+        self.events = events
+        self.shouldLaunch = shouldLaunch
+    }
+
+    func startRun(
+        request: AgentRunRequest,
+        eventHandler: @escaping (AgentControllerEvent) -> Void
+    ) async throws -> Bool {
+        launchCount += 1
+        for event in events {
+            eventHandler(event)
+        }
+        return shouldLaunch
+    }
+
+    func waitForLaunches(_ expected: Int) async {
+        while launchCount < expected {
+            await Task.yield()
+        }
+    }
+}
+
+@MainActor
+private func waitFor(
+    timeoutNanoseconds: UInt64 = 1_000_000_000,
+    condition: @escaping @MainActor () -> Bool
+) async throws {
+    let start = DispatchTime.now().uptimeNanoseconds
+    while !condition() {
+        if DispatchTime.now().uptimeNanoseconds - start > timeoutNanoseconds {
+            Issue.record("Timed out while waiting for asynchronous condition.")
+            throw TimeoutError()
+        }
+        try await Task.sleep(nanoseconds: 5_000_000)
+    }
+}
+
+private struct TimeoutError: Error {}

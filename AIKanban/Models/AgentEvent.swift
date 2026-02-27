@@ -1,6 +1,6 @@
 import Foundation
 
-enum AgentEventKind: String, Codable {
+enum AgentEventKind: String, Codable, Sendable {
     case log
     case needsFeedback
     case needsReview
@@ -14,7 +14,7 @@ enum AgentEventKind: String, Codable {
     }
 }
 
-struct AgentEvent: Decodable {
+struct AgentEvent: Decodable, Sendable {
     let kind: AgentEventKind
     let rawKind: String
     let message: String?
@@ -26,6 +26,20 @@ struct AgentEvent: Decodable {
         case message
         case sessionId
         case paths
+    }
+
+    init(
+        kind: AgentEventKind,
+        rawKind: String? = nil,
+        message: String? = nil,
+        sessionId: String? = nil,
+        paths: [String]? = nil
+    ) {
+        self.kind = kind
+        self.rawKind = rawKind ?? kind.rawValue
+        self.message = message
+        self.sessionId = sessionId
+        self.paths = paths
     }
 
     init(from decoder: Decoder) throws {

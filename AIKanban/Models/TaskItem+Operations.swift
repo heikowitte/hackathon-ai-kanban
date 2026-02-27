@@ -193,6 +193,50 @@ extension TaskItem {
     }
 
     @MainActor
+    static func setProcessIdentifier(
+        _ processIdentifier: Int32,
+        for task: TaskItem,
+        modelContext: ModelContext
+    ) throws {
+        task.processIdentifier = processIdentifier
+        task.updatedAt = Date()
+        try modelContext.save()
+    }
+
+    @MainActor
+    static func clearProcessIdentifier(
+        for task: TaskItem,
+        modelContext: ModelContext
+    ) throws {
+        task.processIdentifier = nil
+        task.updatedAt = Date()
+        try modelContext.save()
+    }
+
+    @MainActor
+    static func markAgentRunFailed(
+        _ message: String,
+        for task: TaskItem,
+        modelContext: ModelContext
+    ) throws {
+        task.status = .needsFeedback
+        task.sessionState = .errored
+        task.lastAgentMessage = message
+        task.lastAgentEventAt = Date()
+        task.processIdentifier = nil
+        task.updatedAt = Date()
+
+        try appendLogWithoutSaving(
+            to: task,
+            role: .system,
+            text: message,
+            modelContext: modelContext
+        )
+
+        try modelContext.save()
+    }
+
+    @MainActor
     private static func appendLogWithoutSaving(
         to task: TaskItem,
         role: LogRole,
