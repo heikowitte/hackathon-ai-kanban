@@ -5,13 +5,169 @@
 //  Created by Heiko Witte on 25.02.26.
 //
 
+import Foundation
+import SwiftData
 import Testing
 @testable import AIKanban
 
 struct AIKanbanTests {
+    @MainActor
+    @Test func modelCreationAndDefaults() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
 
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
+        let board = try Board.create(name: "Team Board", folderBookmark: Data([0x01]), modelContext: context)
+        let task = try TaskItem.create(title: "Build parser", details: "Implement JSONL parser", board: board, modelContext: context)
+        let log = try LogEntry.append(to: task, role: .user, text: "Started manually", modelContext: context)
+
+        #expect(board.name == "Team Board")
+        #expect(task.status == .todo)
+        #expect(task.sessionState == .none)
+        #expect(task.createdAt <= task.updatedAt)
+        #expect(log.task?.id == task.id)
     }
 
+    @MainActor
+    @Test func relationshipsAndCascadeDelete() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+
+        let board = try Board.create(name: "Cascade", folderBookmark: Data([0xAA]), modelContext: context)
+        let task = try TaskItem.create(title: "Task A", details: "Details", board: board, modelContext: context)
+        _ = try LogEntry.append(to: task, role: .agent, text: "Agent log", modelContext: context)
+
+        #expect(task.board?.id == board.id)
+        #expect(board.tasks.count == 1)
+        #expect(task.logs.count == 1)
+
+        try Board.delete(board, modelContext: context)
+
+        let taskCount = try context.fetchCount(FetchDescriptor<TaskItem>())
+        let logCount = try context.fetchCount(FetchDescriptor<LogEntry>())
+        #expect(taskCount == 0)
+        #expect(logCount == 0)
+    }
+
+    @MainActor
+    @Test func userTransitionsValidAndInvalid() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Transitions", folderBookmark: Data(), modelContext: context)
+        let task = try TaskItem.create(title: "T1", details: "D1", board: board, modelContext: context)
+
+        let started = try TaskItem.start(task, modelContext: context)
+        #expect(started)
+        #expect(task.status == .inProgress)
+        let afterStart = task.updatedAt
+
+        let startAgain = try TaskItem.start(task, modelContext: context)
+        #expect(!startAgain)
+        #expect(task.updatedAt == afterStart)
+
+        task.status = .needsReview
+        try context.save()
+        let requested = try TaskItem.requestChanges("Please fix edge case", for: task, modelContext: context)
+        #expect(requested)
+        #expect(task.status == .inProgress)
+
+        task.status = .needsReview
+        try context.save()
+        let approved = try TaskItem.approve(task, modelContext: context)
+        #expect(approved)
+        #expect(task.status == .done)
+        #expect(task.sessionState == .finished)
+    }
+
+    @MainActor
+    @Test func sendFeedbackRequiresSession() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Feedback", folderBookmark: Data(), modelContext: context)
+        let task = try TaskItem.create(title: "T2", details: "D2", board: board, modelContext: context)
+        task.status = .needsFeedback
+        task.sessionId = nil
+        try context.save()
+
+        let sent = try TaskItem.sendFeedback("More context", for: task, modelContext: context)
+        #expect(!sent)
+        #expect(task.status == .needsFeedback)
+        #expect(task.lastAgentMessage == "Session missing/invalid. Restart task.")
+        #expect(task.logs.last?.role == .system)
+    }
+
+    @MainActor
+    @Test func agentEventMapping() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Events", folderBookmark: Data(), modelContext: context)
+        let task = try TaskItem.create(title: "T3", details: "D3", board: board, modelContext: context)
+        _ = try TaskItem.start(task, modelContext: context)
+
+        let sessionJSON = #"{"kind":"session","sessionId":"abc-123"}"#
+        let sessionEvent = try JSONDecoder().decode(AgentEvent.self, from: Data(sessionJSON.utf8))
+        let sessionApplied = try TaskItem.applyAgentEvent(sessionEvent, to: task, modelContext: context)
+        #expect(sessionApplied)
+        #expect(task.sessionId == "abc-123")
+        #expect(task.sessionState == .active)
+
+        let reviewJSON = #"{"kind":"needsReview","message":"All done"}"#
+        let reviewEvent = try JSONDecoder().decode(AgentEvent.self, from: Data(reviewJSON.utf8))
+        let reviewApplied = try TaskItem.applyAgentEvent(reviewEvent, to: task, modelContext: context)
+        #expect(reviewApplied)
+        #expect(task.status == .needsReview)
+        #expect(task.lastAgentMessage == "All done")
+
+        task.status = .inProgress
+        try context.save()
+        let failedJSON = #"{"kind":"failed","message":"Tool failure"}"#
+        let failedEvent = try JSONDecoder().decode(AgentEvent.self, from: Data(failedJSON.utf8))
+        let failedApplied = try TaskItem.applyAgentEvent(failedEvent, to: task, modelContext: context)
+        #expect(failedApplied)
+        #expect(task.status == .needsFeedback)
+        #expect(task.sessionState == .errored)
+
+        task.status = .inProgress
+        try context.save()
+        let attachmentsJSON = #"{"kind":"attachments","paths":["report.md","diff.patch"]}"#
+        let attachmentsEvent = try JSONDecoder().decode(AgentEvent.self, from: Data(attachmentsJSON.utf8))
+        let attachmentsApplied = try TaskItem.applyAgentEvent(attachmentsEvent, to: task, modelContext: context)
+        #expect(attachmentsApplied)
+        #expect(task.logs.contains { $0.role == .system && $0.text.contains("report.md") })
+
+        let unknownJSON = #"{"kind":"unexpected","message":"huh"}"#
+        let unknownEvent = try JSONDecoder().decode(AgentEvent.self, from: Data(unknownJSON.utf8))
+        let unknownApplied = try TaskItem.applyAgentEvent(unknownEvent, to: task, modelContext: context)
+        #expect(unknownApplied)
+        #expect(task.logs.contains { $0.role == .system && $0.text.contains("Unknown agent event kind") })
+    }
+
+    @MainActor
+    @Test func restartClearsSessionState() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Restart", folderBookmark: Data(), modelContext: context)
+        let task = try TaskItem.create(title: "T4", details: "D4", board: board, modelContext: context)
+        task.status = .needsFeedback
+        task.sessionId = "sid"
+        task.sessionState = .errored
+        task.lastAgentMessage = "Fail"
+        task.lastAgentEventAt = Date()
+        task.processIdentifier = 1234
+        try context.save()
+
+        try TaskItem.restart(task, modelContext: context)
+        #expect(task.status == .todo)
+        #expect(task.sessionId == nil)
+        #expect(task.sessionState == .none)
+        #expect(task.lastAgentMessage == nil)
+        #expect(task.lastAgentEventAt == nil)
+        #expect(task.processIdentifier == nil)
+    }
+
+    @MainActor
+    private func makeInMemoryContainer() throws -> ModelContainer {
+        let schema = Schema([Board.self, TaskItem.self, LogEntry.self])
+        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        return try ModelContainer(for: schema, configurations: [configuration])
+    }
 }

@@ -1,0 +1,205 @@
+import Foundation
+import SwiftData
+
+extension TaskItem {
+    @MainActor
+    static func create(
+        title: String,
+        details: String,
+        board: Board,
+        modelContext: ModelContext
+    ) throws -> TaskItem {
+        let now = Date()
+        let task = TaskItem(
+            title: title,
+            details: details,
+            status: .todo,
+            createdAt: now,
+            updatedAt: now,
+            board: board
+        )
+        modelContext.insert(task)
+        try modelContext.save()
+        return task
+    }
+
+    @MainActor
+    static func start(
+        _ task: TaskItem,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        guard task.status == .todo else { return false }
+        task.status = .inProgress
+        task.updatedAt = Date()
+        try modelContext.save()
+        return true
+    }
+
+    @MainActor
+    static func sendFeedback(
+        _ feedback: String,
+        for task: TaskItem,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        guard task.status == .needsFeedback else { return false }
+        guard task.sessionId?.isEmpty == false else {
+            try markSessionMissingOrInvalid(for: task, modelContext: modelContext)
+            return false
+        }
+
+        _ = try LogEntry.append(to: task, role: .user, text: feedback, modelContext: modelContext)
+        task.status = .inProgress
+        task.updatedAt = Date()
+        try modelContext.save()
+        return true
+    }
+
+    @MainActor
+    static func approve(
+        _ task: TaskItem,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        guard task.status == .needsReview else { return false }
+        task.status = .done
+        task.sessionState = .finished
+        task.updatedAt = Date()
+        try modelContext.save()
+        return true
+    }
+
+    @MainActor
+    static func requestChanges(
+        _ message: String?,
+        for task: TaskItem,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        guard task.status == .needsReview else { return false }
+        if let message, !message.isEmpty {
+            _ = try LogEntry.append(to: task, role: .user, text: message, modelContext: modelContext)
+        }
+        task.status = .inProgress
+        task.updatedAt = Date()
+        try modelContext.save()
+        return true
+    }
+
+    @MainActor
+    static func restart(
+        _ task: TaskItem,
+        modelContext: ModelContext
+    ) throws {
+        task.sessionId = nil
+        task.sessionState = .none
+        task.processIdentifier = nil
+        task.lastAgentMessage = nil
+        task.lastAgentEventAt = nil
+        task.status = .todo
+        task.updatedAt = Date()
+        try modelContext.save()
+    }
+
+    @MainActor
+    static func applyAgentEvent(
+        _ event: AgentEvent,
+        to task: TaskItem,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        var didChange = false
+        let now = Date()
+
+        switch event.kind {
+        case .log:
+            if let message = event.message, !message.isEmpty {
+                try appendLogWithoutSaving(to: task, role: .agent, text: message, modelContext: modelContext)
+                didChange = true
+            }
+
+        case .session:
+            if let sessionId = event.sessionId, !sessionId.isEmpty {
+                task.sessionId = sessionId
+                task.sessionState = .active
+                didChange = true
+            }
+
+        case .needsFeedback:
+            guard task.status == .inProgress else { return false }
+            task.status = .needsFeedback
+            task.lastAgentMessage = event.message
+            if let message = event.message, !message.isEmpty {
+                try appendLogWithoutSaving(to: task, role: .agent, text: message, modelContext: modelContext)
+            }
+            didChange = true
+
+        case .needsReview:
+            guard task.status == .inProgress else { return false }
+            task.status = .needsReview
+            task.lastAgentMessage = event.message
+            if let message = event.message, !message.isEmpty {
+                try appendLogWithoutSaving(to: task, role: .agent, text: message, modelContext: modelContext)
+            }
+            didChange = true
+
+        case .failed:
+            guard task.status == .inProgress else { return false }
+            task.status = .needsFeedback
+            task.lastAgentMessage = event.message
+            task.sessionState = .errored
+            if let message = event.message, !message.isEmpty {
+                try appendLogWithoutSaving(to: task, role: .agent, text: message, modelContext: modelContext)
+            }
+            didChange = true
+
+        case .attachments:
+            let paths = event.paths ?? []
+            if !paths.isEmpty {
+                let text = "Attachments: \(paths.joined(separator: ", "))"
+                try appendLogWithoutSaving(to: task, role: .system, text: text, modelContext: modelContext)
+                didChange = true
+            }
+
+        case .unknown:
+            try appendLogWithoutSaving(
+                to: task,
+                role: .system,
+                text: "Unknown agent event kind: \(event.rawKind)",
+                modelContext: modelContext
+            )
+            didChange = true
+        }
+
+        guard didChange else { return false }
+        task.updatedAt = now
+        task.lastAgentEventAt = now
+        try modelContext.save()
+        return true
+    }
+
+    @MainActor
+    static func markSessionMissingOrInvalid(
+        for task: TaskItem,
+        modelContext: ModelContext
+    ) throws {
+        task.status = .needsFeedback
+        task.lastAgentMessage = "Session missing/invalid. Restart task."
+        task.updatedAt = Date()
+        task.lastAgentEventAt = Date()
+        try appendLogWithoutSaving(
+            to: task,
+            role: .system,
+            text: "Session missing/invalid. Restart task.",
+            modelContext: modelContext
+        )
+        try modelContext.save()
+    }
+
+    @MainActor
+    private static func appendLogWithoutSaving(
+        to task: TaskItem,
+        role: LogRole,
+        text: String,
+        modelContext: ModelContext
+    ) throws {
+        let entry = LogEntry(timestamp: Date(), role: role, text: text, task: task)
+        modelContext.insert(entry)
+    }
+}
