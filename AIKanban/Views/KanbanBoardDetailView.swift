@@ -6,25 +6,30 @@ struct KanbanBoardDetailView: View {
     let modelContext: ModelContext
     @EnvironmentObject private var themeStore: ThemeStore
     @State private var isShowingAddTaskDialog = false
+    @State private var addTaskDialogTab: DialogTab = .details
     @State private var newTaskTitle = ""
     @State private var newTaskPrompt = ""
     @State private var isShowingEditTaskDialog = false
+    @State private var editTaskDialogTab: DialogTab = .details
     @State private var taskBeingEditedID: UUID?
     @State private var editedTaskDetails = ""
     @State private var taskCreationErrorMessage: String?
     @State private var agentResponseDialogSelection: TaskDialogSelection?
+    @State private var agentResponseDialogTab: DialogTab = .details
     @State private var agentResponseText = ""
     @State private var agentResponseErrorMessage: String?
     @State private var agentResponseDialogData: LoadedTaskDialogData?
     @State private var isLoadingAgentResponseDialogData = false
     @State private var agentResponseDialogLoadError: String?
     @State private var reviewDialogSelection: TaskDialogSelection?
+    @State private var reviewDialogTab: DialogTab = .details
     @State private var reviewReprocessText = ""
     @State private var reviewActionErrorMessage: String?
     @State private var reviewDialogData: LoadedTaskDialogData?
     @State private var isLoadingReviewDialogData = false
     @State private var reviewDialogLoadError: String?
     @State private var taskDetailsDialogSelection: TaskDialogSelection?
+    @State private var taskDetailsDialogTab: DialogTab = .details
     @State private var taskDetailsDialogData: LoadedTaskDialogData?
     @State private var isLoadingTaskDetailsDialogData = false
     @State private var taskDetailsDialogLoadError: String?
@@ -67,12 +72,23 @@ struct KanbanBoardDetailView: View {
         .navigationTitle(board.name)
         .sheet(isPresented: $isShowingAddTaskDialog) {
             NavigationStack {
-                Form {
-                    TextField("Title", text: $newTaskTitle)
+                VStack(spacing: 12) {
+                    dialogTabPicker(selection: $addTaskDialogTab)
 
-                    Section("Prompt") {
-                        TextEditor(text: $newTaskPrompt)
-                            .frame(minHeight: 140)
+                    if addTaskDialogTab == .details {
+                        Form {
+                            TextField("Title", text: $newTaskTitle)
+
+                            Section("Prompt") {
+                                TextEditor(text: $newTaskPrompt)
+                                    .frame(minHeight: 140)
+                            }
+                        }
+                    } else {
+                        conversationHistoryView(
+                            entries: [],
+                            emptyMessage: "Conversation history appears after the agent starts working on this task."
+                        )
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -96,16 +112,27 @@ struct KanbanBoardDetailView: View {
         }
         .sheet(isPresented: $isShowingEditTaskDialog) {
             NavigationStack {
-                Form {
-                    if let taskBeingEdited {
-                        Section("Task") {
-                            Text(taskBeingEdited.title)
-                        }
-                    }
+                VStack(spacing: 12) {
+                    dialogTabPicker(selection: $editTaskDialogTab)
 
-                    Section("Details") {
-                        TextEditor(text: $editedTaskDetails)
-                            .frame(minHeight: 180)
+                    if editTaskDialogTab == .details {
+                        Form {
+                            if let taskBeingEdited {
+                                Section("Task") {
+                                    Text(taskBeingEdited.title)
+                                }
+                            }
+
+                            Section("Details") {
+                                TextEditor(text: $editedTaskDetails)
+                                    .frame(minHeight: 180)
+                            }
+                        }
+                    } else {
+                        conversationHistoryView(
+                            entries: taskBeingEditedConversationEntries,
+                            emptyMessage: "No agent conversation history is available yet."
+                        )
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -129,25 +156,36 @@ struct KanbanBoardDetailView: View {
         }
         .sheet(item: $agentResponseDialogSelection) { selection in
             NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                    if isLoadingAgentResponseDialogData {
-                        ProgressView("Loading task details...")
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    } else if let agentResponseDialogLoadError {
-                            dialogErrorCard(agentResponseDialogLoadError)
-                    } else if let agentResponseDialogData {
-                        taskContextSections(for: agentResponseDialogData)
+                VStack(spacing: 12) {
+                    dialogTabPicker(selection: $agentResponseDialogTab)
 
-                            dialogSection("Agent Question") {
-                                selectableTextBlock(
-                                    agentResponseDialogData.agentQuestionText ?? "The agent has not asked a question yet.",
-                                    minHeight: 160
-                                )
-                            }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            if isLoadingAgentResponseDialogData {
+                                ProgressView("Loading task details...")
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            } else if let agentResponseDialogLoadError {
+                                dialogErrorCard(agentResponseDialogLoadError)
+                            } else if let agentResponseDialogData {
+                                if agentResponseDialogTab == .details {
+                                    taskContextSections(for: agentResponseDialogData)
 
-                            dialogSection("Your Response") {
-                                responseEditor(text: $agentResponseText, minHeight: 160)
+                                    dialogSection("Agent Question") {
+                                        selectableTextBlock(
+                                            agentResponseDialogData.agentQuestionText ?? "The agent has not asked a question yet.",
+                                            minHeight: 160
+                                        )
+                                    }
+
+                                    dialogSection("Your Response") {
+                                        responseEditor(text: $agentResponseText, minHeight: 160)
+                                    }
+                                } else {
+                                    conversationHistoryView(
+                                        entries: agentResponseDialogData.conversationEntries,
+                                        emptyMessage: "No conversation history is available for this task."
+                                    )
+                                }
                             }
                         }
                     }
@@ -175,25 +213,36 @@ struct KanbanBoardDetailView: View {
         }
         .sheet(item: $reviewDialogSelection) { selection in
             NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                    if isLoadingReviewDialogData {
-                        ProgressView("Loading task details...")
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    } else if let reviewDialogLoadError {
-                            dialogErrorCard(reviewDialogLoadError)
-                    } else if let reviewDialogData {
-                        taskContextSections(for: reviewDialogData)
+                VStack(spacing: 12) {
+                    dialogTabPicker(selection: $reviewDialogTab)
 
-                            dialogSection("Agent Output") {
-                                selectableTextBlock(
-                                    reviewDialogData.agentOutputText ?? "No agent output available.",
-                                    minHeight: 180
-                                )
-                            }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            if isLoadingReviewDialogData {
+                                ProgressView("Loading task details...")
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            } else if let reviewDialogLoadError {
+                                dialogErrorCard(reviewDialogLoadError)
+                            } else if let reviewDialogData {
+                                if reviewDialogTab == .details {
+                                    taskContextSections(for: reviewDialogData)
 
-                            dialogSection("Reprocess Request") {
-                                responseEditor(text: $reviewReprocessText, minHeight: 130)
+                                    dialogSection("Agent Output") {
+                                        selectableTextBlock(
+                                            reviewDialogData.agentOutputText ?? "No agent output available.",
+                                            minHeight: 180
+                                        )
+                                    }
+
+                                    dialogSection("Reprocess Request") {
+                                        responseEditor(text: $reviewReprocessText, minHeight: 130)
+                                    }
+                                } else {
+                                    conversationHistoryView(
+                                        entries: reviewDialogData.conversationEntries,
+                                        emptyMessage: "No conversation history is available for this task."
+                                    )
+                                }
                             }
                         }
                     }
@@ -227,20 +276,31 @@ struct KanbanBoardDetailView: View {
         }
         .sheet(item: $taskDetailsDialogSelection) { selection in
             NavigationStack {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                    if isLoadingTaskDetailsDialogData {
-                        ProgressView("Loading task details...")
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    } else if let taskDetailsDialogLoadError {
-                            dialogErrorCard(taskDetailsDialogLoadError)
-                    } else if let taskDetailsDialogData {
-                        taskContextSections(for: taskDetailsDialogData)
+                VStack(spacing: 12) {
+                    dialogTabPicker(selection: $taskDetailsDialogTab)
 
-                        if let lastAgentMessage = taskDetailsDialogData.latestAgentMessageText,
-                           !lastAgentMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                dialogSection("Latest Agent Message") {
-                                    selectableTextBlock(lastAgentMessage, minHeight: 140)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            if isLoadingTaskDetailsDialogData {
+                                ProgressView("Loading task details...")
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            } else if let taskDetailsDialogLoadError {
+                                dialogErrorCard(taskDetailsDialogLoadError)
+                            } else if let taskDetailsDialogData {
+                                if taskDetailsDialogTab == .details {
+                                    taskContextSections(for: taskDetailsDialogData)
+
+                                    if let lastAgentMessage = taskDetailsDialogData.latestAgentMessageText,
+                                       !lastAgentMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        dialogSection("Latest Agent Message") {
+                                            selectableTextBlock(lastAgentMessage, minHeight: 140)
+                                        }
+                                    }
+                                } else {
+                                    conversationHistoryView(
+                                        entries: taskDetailsDialogData.conversationEntries,
+                                        emptyMessage: "No conversation history is available for this task."
+                                    )
                                 }
                             }
                         }
@@ -514,6 +574,11 @@ struct KanbanBoardDetailView: View {
         return !trimmedDetails.isEmpty && trimmedDetails != taskBeingEdited.details
     }
 
+    private var taskBeingEditedConversationEntries: [ConversationEntry] {
+        guard let taskBeingEdited else { return [] }
+        return conversationEntries(for: taskBeingEdited)
+    }
+
     private var canSendAgentResponse: Bool {
         guard let agentResponseDialogData else { return false }
         guard agentResponseDialogData.status == .needsFeedback else { return false }
@@ -559,6 +624,7 @@ struct KanbanBoardDetailView: View {
     private func resetAddTaskForm() {
         newTaskTitle = ""
         newTaskPrompt = ""
+        addTaskDialogTab = .details
         isShowingAddTaskDialog = false
     }
 
@@ -587,12 +653,14 @@ struct KanbanBoardDetailView: View {
     private func resetEditTaskForm() {
         editedTaskDetails = ""
         taskBeingEditedID = nil
+        editTaskDialogTab = .details
         isShowingEditTaskDialog = false
     }
 
     private func beginAgentResponse(for task: TaskItem) {
         guard task.status == .needsFeedback else { return }
         agentResponseDialogSelection = TaskDialogSelection(id: task.id)
+        agentResponseDialogTab = .details
         agentResponseDialogData = nil
         agentResponseDialogLoadError = nil
         agentResponseText = ""
@@ -601,6 +669,7 @@ struct KanbanBoardDetailView: View {
     private func beginReview(for task: TaskItem) {
         guard task.status == .needsReview else { return }
         reviewDialogSelection = TaskDialogSelection(id: task.id)
+        reviewDialogTab = .details
         reviewDialogData = nil
         reviewDialogLoadError = nil
         reviewReprocessText = ""
@@ -608,6 +677,7 @@ struct KanbanBoardDetailView: View {
 
     private func beginTaskInspection(for task: TaskItem) {
         taskDetailsDialogSelection = TaskDialogSelection(id: task.id)
+        taskDetailsDialogTab = .details
         taskDetailsDialogData = nil
         taskDetailsDialogLoadError = nil
     }
@@ -642,6 +712,7 @@ struct KanbanBoardDetailView: View {
     private func resetAgentResponseForm() {
         agentResponseText = ""
         agentResponseDialogSelection = nil
+        agentResponseDialogTab = .details
         agentResponseDialogData = nil
         agentResponseDialogLoadError = nil
         isLoadingAgentResponseDialogData = false
@@ -696,6 +767,7 @@ struct KanbanBoardDetailView: View {
     private func resetReviewForm() {
         reviewReprocessText = ""
         reviewDialogSelection = nil
+        reviewDialogTab = .details
         reviewDialogData = nil
         reviewDialogLoadError = nil
         isLoadingReviewDialogData = false
@@ -703,6 +775,7 @@ struct KanbanBoardDetailView: View {
 
     private func resetTaskInspectionForm() {
         taskDetailsDialogSelection = nil
+        taskDetailsDialogTab = .details
         taskDetailsDialogData = nil
         taskDetailsDialogLoadError = nil
         isLoadingTaskDetailsDialogData = false
@@ -772,9 +845,22 @@ struct KanbanBoardDetailView: View {
             latestAgentMessageText: normalizedText(task.lastAgentMessage),
             agentQuestionText: latestAgentQuestion(for: task),
             agentOutputText: latestAgentOutput(for: task),
+            conversationEntries: conversationEntries(for: task),
             sessionId: task.sessionId,
             isProcessRunning: task.processIdentifier != nil
         )
+    }
+
+    private func conversationEntries(for task: TaskItem) -> [ConversationEntry] {
+        task.logs
+            .sorted { $0.timestamp < $1.timestamp }
+            .map { log in
+                ConversationEntry(
+                    id: log.id,
+                    role: log.role,
+                    text: log.text
+                )
+            }
     }
 
     private func normalizedText(_ text: String?) -> String? {
@@ -886,6 +972,94 @@ struct KanbanBoardDetailView: View {
     }
 
     @ViewBuilder
+    private func dialogTabPicker(selection: Binding<DialogTab>) -> some View {
+        Picker("", selection: selection) {
+            ForEach(DialogTab.allCases) { tab in
+                Text(tab.title).tag(tab)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    @ViewBuilder
+    private func conversationHistoryView(entries: [ConversationEntry], emptyMessage: String) -> some View {
+        ScrollView {
+            if entries.isEmpty {
+                Text(emptyMessage)
+                    .font(.body)
+                    .foregroundStyle(themeStore.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+            } else {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(entries) { entry in
+                        conversationBubble(for: entry)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func conversationBubble(for entry: ConversationEntry) -> some View {
+        let isUserRole = entry.role == .user
+        let fillColor = bubbleColor(for: entry.role).opacity(0.22)
+        let strokeColor = bubbleColor(for: entry.role).opacity(0.44)
+
+        HStack {
+            if isUserRole { Spacer(minLength: 28) }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(roleLabel(for: entry.role))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(bubbleColor(for: entry.role))
+
+                Text(entry.text)
+                    .font(.body)
+                    .foregroundStyle(themeStore.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .padding(12)
+            .frame(maxWidth: 420, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(fillColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(strokeColor)
+            )
+
+            if !isUserRole { Spacer(minLength: 28) }
+        }
+    }
+
+    private func bubbleColor(for role: LogRole) -> Color {
+        switch role {
+        case .user:
+            themeStore.statusColor(for: .todo)
+        case .agent:
+            themeStore.statusColor(for: .needsFeedback)
+        case .system:
+            themeStore.textSecondary
+        }
+    }
+
+    private func roleLabel(for role: LogRole) -> String {
+        switch role {
+        case .user:
+            "You"
+        case .agent:
+            "Agent"
+        case .system:
+            "System"
+        }
+    }
+
+    @ViewBuilder
     private func dialogErrorCard(_ text: String) -> some View {
         Text(text)
             .font(.body)
@@ -966,6 +1140,28 @@ private struct TaskDialogSelection: Identifiable {
     let id: UUID
 }
 
+private enum DialogTab: String, CaseIterable, Identifiable {
+    case details
+    case history
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .details:
+            "Details"
+        case .history:
+            "History"
+        }
+    }
+}
+
+private struct ConversationEntry: Identifiable {
+    let id: UUID
+    let role: LogRole
+    let text: String
+}
+
 private struct LoadedTaskDialogData: Identifiable {
     let id: UUID
     let title: String
@@ -975,6 +1171,7 @@ private struct LoadedTaskDialogData: Identifiable {
     let latestAgentMessageText: String?
     let agentQuestionText: String?
     let agentOutputText: String?
+    let conversationEntries: [ConversationEntry]
     let sessionId: String?
     let isProcessRunning: Bool
 }
