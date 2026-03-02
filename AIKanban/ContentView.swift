@@ -28,23 +28,25 @@ struct ContentView: View {
         NavigationSplitView {
             List(selection: $selectedBoardID) {
                 ForEach(boards) { board in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(board.name)
-                            .font(.headline)
-                        Text("\(board.tasks.count) task(s)")
-                            .foregroundStyle(.secondary)
-                    }
-                    .tag(board.id)
-                    .contextMenu {
-                        Button("Rename Board") {
-                            beginRename(board)
+                    boardRow(for: board)
+                        .tag(board.id)
+                        .listRowBackground(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(boardAccent(for: board).opacity(0.12))
+                        )
+                        .contextMenu {
+                            Button("Rename Board") {
+                                beginRename(board)
+                            }
+                            Button("Delete Board", role: .destructive) {
+                                beginDelete(board)
+                            }
                         }
-                        Button("Delete Board", role: .destructive) {
-                            beginDelete(board)
-                        }
-                    }
                 }
             }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background(KanbanTheme.sidebarBackground)
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
             .toolbar {
                 ToolbarItem {
@@ -62,10 +64,24 @@ struct ContentView: View {
                     modelContext: modelContext
                 )
             } else {
-                Text("Select a board")
-                    .foregroundStyle(.secondary)
+                VStack(spacing: 12) {
+                    Image(systemName: "rectangle.stack.badge.plus")
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(Color.accentColor)
+
+                    Text("Select a board")
+                        .font(KanbanTheme.displayFont(size: 34))
+                        .foregroundStyle(KanbanTheme.ink)
+
+                    Text("Create one to start moving tasks across your neon workflow.")
+                        .font(.body)
+                        .foregroundStyle(KanbanTheme.ink.opacity(0.62))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(KanbanTheme.boardBackground)
             }
         }
+        .background(KanbanTheme.appBackground.ignoresSafeArea())
         .sheet(isPresented: $isShowingCreateBoardDialog) {
             NavigationStack {
                 Form {
@@ -189,6 +205,31 @@ struct ContentView: View {
         let trimmedName = renameBoardName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let boardBeingRenamed else { return false }
         return !trimmedName.isEmpty && trimmedName != boardBeingRenamed.name
+    }
+
+    @ViewBuilder
+    private func boardRow(for board: Board) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle()
+                .fill(boardAccent(for: board))
+                .frame(width: 10, height: 10)
+                .shadow(color: boardAccent(for: board).opacity(0.5), radius: 5)
+                .padding(.top, 6)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(board.name)
+                    .font(KanbanTheme.displayFont(size: 19))
+                    .foregroundStyle(KanbanTheme.ink)
+                Text("\(board.tasks.count) task(s)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(KanbanTheme.ink.opacity(0.7))
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func boardAccent(for board: Board) -> Color {
+        board.tasks.first(where: { $0.status != .done })?.status.themeColor ?? TaskStatus.done.themeColor
     }
 
     private func createBoard() {

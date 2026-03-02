@@ -29,21 +29,38 @@ struct KanbanBoardDetailView: View {
     @State private var taskDetailsDialogLoadError: String?
 
     var body: some View {
-        GeometryReader { geometry in
-            let boardPadding: CGFloat = 16
-            let columnBottomPadding: CGFloat = 20
-            let columnHeight = max(220, geometry.size.height - (boardPadding * 2) - columnBottomPadding)
+        ZStack {
+            KanbanTheme.boardBackground
+                .ignoresSafeArea()
 
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 16) {
-                    ForEach(TaskStatus.orderedKanbanStates, id: \.self) { status in
-                        kanbanColumn(for: status)
-                            .frame(width: 280)
-                            .frame(height: columnHeight, alignment: .top)
-                            .padding(.bottom, 20)
+            Circle()
+                .fill(KanbanTheme.decorativeSpotA)
+                .frame(width: 360, height: 360)
+                .blur(radius: 3)
+                .offset(x: -290, y: -180)
+
+            Circle()
+                .fill(KanbanTheme.decorativeSpotB)
+                .frame(width: 300, height: 300)
+                .blur(radius: 3)
+                .offset(x: 340, y: 200)
+
+            GeometryReader { geometry in
+                let boardPadding: CGFloat = 18
+                let columnBottomPadding: CGFloat = 20
+                let columnHeight = max(220, geometry.size.height - (boardPadding * 2) - columnBottomPadding)
+
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 18) {
+                        ForEach(TaskStatus.orderedKanbanStates, id: \.self) { status in
+                            kanbanColumn(for: status)
+                                .frame(width: 300)
+                                .frame(height: columnHeight, alignment: .top)
+                                .padding(.bottom, 20)
+                        }
                     }
+                    .padding(boardPadding)
                 }
-                .padding(boardPadding)
             }
         }
         .navigationTitle(board.name)
@@ -281,109 +298,162 @@ struct KanbanBoardDetailView: View {
     private func kanbanColumn(for status: TaskStatus) -> some View {
         let tasks = tasks(for: status)
 
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(status.displayTitle)
-                    .font(.headline)
+                Label(status.displayTitle, systemImage: status.symbolName)
+                    .font(KanbanTheme.displayFont(size: 24))
+                    .foregroundStyle(KanbanTheme.ink)
                 Spacer()
                 if status == .todo {
                     Button {
                         isShowingAddTaskDialog = true
                     } label: {
-                        Label("Add Task", systemImage: "plus")
-                            .labelStyle(.iconOnly)
+                        Image(systemName: "plus")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(status.themeColor)
+                            .padding(7)
+                            .background(status.themeColor.opacity(0.16), in: Circle())
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     .help("Add Task")
                 }
                 Text("\(tasks.count)")
-                    .font(.caption.bold())
-                    .padding(.horizontal, 8)
+                    .font(.caption.weight(.black))
+                    .foregroundStyle(status.themeColor)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(.quaternary)
-                    .clipShape(Capsule())
+                    .background(status.themeColor.opacity(0.16), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(status.themeColor.opacity(0.24), lineWidth: 1)
+                    )
             }
 
             ScrollView(.vertical) {
                 if tasks.isEmpty {
                     Text("No tasks")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 8)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(KanbanTheme.ink.opacity(0.56))
+                        .padding(.top, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    VStack(spacing: 8) {
+                    VStack(spacing: 10) {
                         ForEach(tasks) { task in
                             taskCard(task: task)
                         }
                     }
+                    .animation(.spring(response: 0.32, dampingFraction: 0.74), value: tasks.map(\.id))
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }
-        .padding()
-        .background(.thinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(14)
+        .background(status.columnFillGradient)
+        .overlay(alignment: .top) {
+            RoundedRectangle(cornerRadius: KanbanTheme.columnCornerRadius, style: .continuous)
+                .fill(status.themeColor)
+                .frame(height: 8)
+                .padding(1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: KanbanTheme.columnCornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: KanbanTheme.columnCornerRadius, style: .continuous)
+                .stroke(status.themeColor.opacity(0.24), lineWidth: 1)
+        )
+        .shadow(color: status.themeColor.opacity(0.14), radius: 10, x: 0, y: 6)
         .dropDestination(for: TaskDragPayload.self) { items, _ in
             return handleDrop(items: items, into: status)
         }
     }
 
     private func taskCard(task: TaskItem) -> some View {
+        taskCardSurface(task: task, isPreview: false)
+            .contextMenu {
+                Button("Duplicate") {
+                    cloneTaskInstructions(task)
+                }
+            }
+            .onTapGesture(count: 2) {
+                switch task.status {
+                case .needsFeedback:
+                    beginAgentResponse(for: task)
+                case .needsReview:
+                    beginReview(for: task)
+                default:
+                    beginTaskInspection(for: task)
+                }
+            }
+            .draggable(TaskDragPayload(taskID: task.id, sourceStatus: task.status)) {
+                taskCardSurface(task: task, isPreview: true)
+                    .frame(width: 260)
+                    .scaleEffect(1.03)
+                    .rotationEffect(.degrees(2))
+                    .shadow(color: task.status.themeColor.opacity(0.34), radius: 14, x: 0, y: 10)
+            }
+            .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    @ViewBuilder
+    private func taskCardSurface(task: TaskItem, isPreview: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
                 Text(task.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(KanbanTheme.displayFont(size: 20))
+                    .foregroundStyle(KanbanTheme.ink)
                 Spacer()
-                if task.status == .todo {
+                if task.status == .todo && !isPreview {
                     Button {
                         beginEditTask(task)
                     } label: {
                         Image(systemName: "square.and.pencil")
+                            .foregroundStyle(task.status.themeColor)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                     .help("Edit Task Details")
                 }
             }
 
+            taskStatusTag(for: task.status)
+
             if task.status == .todo && !task.details.isEmpty {
                 Text(task.details)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(KanbanTheme.ink.opacity(0.7))
                     .lineLimit(3)
             }
 
             if let lastAgentMessage = task.lastAgentMessage, !lastAgentMessage.isEmpty {
                 Text(lastAgentMessage)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(KanbanTheme.ink.opacity(0.7))
                     .lineLimit(2)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(.background)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(.quaternary)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: KanbanTheme.cardCornerRadius, style: .continuous)
+                .fill(.white.opacity(0.95))
         )
-        .contextMenu {
-            Button("Duplicate") {
-                cloneTaskInstructions(task)
-            }
+        .overlay(
+            RoundedRectangle(cornerRadius: KanbanTheme.cardCornerRadius, style: .continuous)
+                .stroke(task.status.themeColor.opacity(0.35), lineWidth: 1)
+        )
+        .shadow(color: task.status.themeColor.opacity(0.16), radius: 8, x: 0, y: 4)
+    }
+
+    @ViewBuilder
+    private func taskStatusTag(for status: TaskStatus) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: status.symbolName)
+                .font(.caption.weight(.bold))
+            Text(status.displayTitle)
+                .font(.caption.weight(.bold))
         }
-        .onTapGesture(count: 2) {
-            switch task.status {
-            case .needsFeedback:
-                beginAgentResponse(for: task)
-            case .needsReview:
-                beginReview(for: task)
-            default:
-                beginTaskInspection(for: task)
-            }
-        }
-        .draggable(TaskDragPayload(taskID: task.id, sourceStatus: task.status))
+        .foregroundStyle(status.themeColor)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(status.themeColor.opacity(0.16), in: Capsule())
     }
 
     private func tasks(for status: TaskStatus) -> [TaskItem] {
@@ -757,16 +827,20 @@ struct KanbanBoardDetailView: View {
         dialogSection("Task") {
             VStack(alignment: .leading, spacing: 10) {
                 Text(task.title)
-                    .font(.title3.weight(.semibold))
+                    .font(KanbanTheme.displayFont(size: 28))
+                    .foregroundStyle(KanbanTheme.ink)
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text(task.statusTitle)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(.quaternary)
-                    .clipShape(Capsule())
+                HStack(spacing: 6) {
+                    Image(systemName: task.status.symbolName)
+                        .font(.caption.weight(.bold))
+                    Text(task.statusTitle)
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundStyle(task.status.themeColor)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(task.status.themeColor.opacity(0.16), in: Capsule())
             }
         }
 
@@ -782,7 +856,8 @@ struct KanbanBoardDetailView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.headline)
+                .font(KanbanTheme.displayFont(size: 24))
+                .foregroundStyle(KanbanTheme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             content()
@@ -792,11 +867,11 @@ struct KanbanBoardDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.thinMaterial)
+                .fill(.white.opacity(0.78))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(.quaternary)
+                .stroke(KanbanTheme.ink.opacity(0.12))
         )
     }
 
@@ -826,17 +901,18 @@ struct KanbanBoardDetailView: View {
         ScrollView {
             Text(text)
                 .font(.body)
+                .foregroundStyle(KanbanTheme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .padding(10)
         }
         .frame(minHeight: minHeight, maxHeight: 280)
-        .background(.background)
+        .background(.white.opacity(0.85))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(.quaternary)
+                .stroke(KanbanTheme.ink.opacity(0.14))
         )
     }
 
@@ -844,13 +920,14 @@ struct KanbanBoardDetailView: View {
     private func responseEditor(text: Binding<String>, minHeight: CGFloat) -> some View {
         TextEditor(text: text)
             .font(.body)
+            .foregroundStyle(KanbanTheme.ink)
             .frame(minHeight: minHeight, maxHeight: 220)
             .padding(6)
-            .background(.background)
+            .background(.white.opacity(0.88))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(.quaternary)
+                    .stroke(KanbanTheme.ink.opacity(0.14))
             )
     }
 
