@@ -107,32 +107,30 @@ struct KanbanBoardDetailView: View {
         }
         .sheet(item: $agentResponseDialogSelection) { selection in
             NavigationStack {
-                Form {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
                     if isLoadingAgentResponseDialogData {
                         ProgressView("Loading task details...")
                             .frame(maxWidth: .infinity, alignment: .center)
                     } else if let agentResponseDialogLoadError {
-                        Text(agentResponseDialogLoadError)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            dialogErrorCard(agentResponseDialogLoadError)
                     } else if let agentResponseDialogData {
                         taskContextSections(for: agentResponseDialogData)
 
-                        Section("Agent Question") {
-                            ScrollView {
-                                Text(agentResponseDialogData.agentQuestionText ?? "The agent has not asked a question yet.")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .textSelection(.enabled)
+                            dialogSection("Agent Question") {
+                                selectableTextBlock(
+                                    agentResponseDialogData.agentQuestionText ?? "The agent has not asked a question yet.",
+                                    minHeight: 160
+                                )
                             }
-                            .frame(minHeight: 160)
-                        }
 
-                        Section("Your Response") {
-                            TextEditor(text: $agentResponseText)
-                                .frame(minHeight: 160)
+                            dialogSection("Your Response") {
+                                responseEditor(text: $agentResponseText, minHeight: 160)
+                            }
                         }
                     }
                 }
+                .padding(16)
                 .navigationTitle("Respond to Agent")
                 .task(id: selection.id) {
                     loadAgentResponseDialogData(for: selection.id)
@@ -155,32 +153,30 @@ struct KanbanBoardDetailView: View {
         }
         .sheet(item: $reviewDialogSelection) { selection in
             NavigationStack {
-                Form {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
                     if isLoadingReviewDialogData {
                         ProgressView("Loading task details...")
                             .frame(maxWidth: .infinity, alignment: .center)
                     } else if let reviewDialogLoadError {
-                        Text(reviewDialogLoadError)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            dialogErrorCard(reviewDialogLoadError)
                     } else if let reviewDialogData {
                         taskContextSections(for: reviewDialogData)
 
-                        Section("Agent Output") {
-                            ScrollView {
-                                Text(reviewDialogData.agentOutputText ?? "No agent output available.")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .textSelection(.enabled)
+                            dialogSection("Agent Output") {
+                                selectableTextBlock(
+                                    reviewDialogData.agentOutputText ?? "No agent output available.",
+                                    minHeight: 180
+                                )
                             }
-                            .frame(minHeight: 180)
-                        }
 
-                        Section("Reprocess Request") {
-                            TextEditor(text: $reviewReprocessText)
-                                .frame(minHeight: 130)
+                            dialogSection("Reprocess Request") {
+                                responseEditor(text: $reviewReprocessText, minHeight: 130)
+                            }
                         }
                     }
                 }
+                .padding(16)
                 .navigationTitle("Review Agent Output")
                 .task(id: selection.id) {
                     loadReviewDialogData(for: selection.id)
@@ -209,30 +205,26 @@ struct KanbanBoardDetailView: View {
         }
         .sheet(item: $taskDetailsDialogSelection) { selection in
             NavigationStack {
-                Form {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
                     if isLoadingTaskDetailsDialogData {
                         ProgressView("Loading task details...")
                             .frame(maxWidth: .infinity, alignment: .center)
                     } else if let taskDetailsDialogLoadError {
-                        Text(taskDetailsDialogLoadError)
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            dialogErrorCard(taskDetailsDialogLoadError)
                     } else if let taskDetailsDialogData {
                         taskContextSections(for: taskDetailsDialogData)
 
                         if let lastAgentMessage = taskDetailsDialogData.latestAgentMessageText,
                            !lastAgentMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Section("Latest Agent Message") {
-                                ScrollView {
-                                    Text(lastAgentMessage)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .textSelection(.enabled)
+                                dialogSection("Latest Agent Message") {
+                                    selectableTextBlock(lastAgentMessage, minHeight: 140)
                                 }
-                                .frame(minHeight: 140)
                             }
                         }
                     }
                 }
+                .padding(16)
                 .navigationTitle("Task Details")
                 .task(id: selection.id) {
                     loadTaskDetailsDialogData(for: selection.id)
@@ -762,22 +754,104 @@ struct KanbanBoardDetailView: View {
 
     @ViewBuilder
     private func taskContextSections(for task: LoadedTaskDialogData) -> some View {
-        Section("Task") {
-            Text(task.title)
-                .font(.headline)
-            Text("Status: \(task.statusTitle)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        dialogSection("Task") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(task.title)
+                    .font(.title3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text(task.statusTitle)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(.quaternary)
+                    .clipShape(Capsule())
+            }
         }
 
-        Section("Initial Prompt / Details") {
-            ScrollView {
-                Text(task.detailsText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-            }
-            .frame(minHeight: 130)
+        dialogSection("Initial Prompt / Details") {
+            selectableTextBlock(task.detailsText, minHeight: 140)
         }
+    }
+
+    @ViewBuilder
+    private func dialogSection<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(.thinMaterial)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(.quaternary)
+        )
+    }
+
+    @ViewBuilder
+    private func dialogErrorCard(_ text: String) -> some View {
+        Text(text)
+            .font(.body)
+            .foregroundStyle(.red)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(.red.opacity(0.08))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(.red.opacity(0.35))
+            )
+    }
+
+    @ViewBuilder
+    private func selectableTextBlock(
+        _ text: String,
+        minHeight: CGFloat
+    ) -> some View {
+        ScrollView {
+            Text(text)
+                .font(.body)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .padding(10)
+        }
+        .frame(minHeight: minHeight, maxHeight: 280)
+        .background(.background)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(.quaternary)
+        )
+    }
+
+    @ViewBuilder
+    private func responseEditor(text: Binding<String>, minHeight: CGFloat) -> some View {
+        TextEditor(text: text)
+            .font(.body)
+            .frame(minHeight: minHeight, maxHeight: 220)
+            .padding(6)
+            .background(.background)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(.quaternary)
+            )
     }
 
     private func formattedTaskDetails(for task: TaskItem) -> String {
