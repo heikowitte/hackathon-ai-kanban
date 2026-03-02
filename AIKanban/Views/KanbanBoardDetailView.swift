@@ -11,14 +11,22 @@ struct KanbanBoardDetailView: View {
     @State private var taskBeingEditedID: UUID?
     @State private var editedTaskDetails = ""
     @State private var taskCreationErrorMessage: String?
-    @State private var isShowingAgentResponseDialog = false
-    @State private var taskAwaitingAgentResponseID: UUID?
+    @State private var agentResponseDialogSelection: TaskDialogSelection?
     @State private var agentResponseText = ""
     @State private var agentResponseErrorMessage: String?
-    @State private var isShowingReviewDialog = false
-    @State private var taskBeingReviewedID: UUID?
+    @State private var agentResponseDialogData: LoadedTaskDialogData?
+    @State private var isLoadingAgentResponseDialogData = false
+    @State private var agentResponseDialogLoadError: String?
+    @State private var reviewDialogSelection: TaskDialogSelection?
     @State private var reviewReprocessText = ""
     @State private var reviewActionErrorMessage: String?
+    @State private var reviewDialogData: LoadedTaskDialogData?
+    @State private var isLoadingReviewDialogData = false
+    @State private var reviewDialogLoadError: String?
+    @State private var taskDetailsDialogSelection: TaskDialogSelection?
+    @State private var taskDetailsDialogData: LoadedTaskDialogData?
+    @State private var isLoadingTaskDetailsDialogData = false
+    @State private var taskDetailsDialogLoadError: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -97,30 +105,38 @@ struct KanbanBoardDetailView: View {
             }
             .frame(minWidth: 540, minHeight: 320)
         }
-        .sheet(isPresented: $isShowingAgentResponseDialog) {
+        .sheet(item: $agentResponseDialogSelection) { selection in
             NavigationStack {
                 Form {
-                    if let taskAwaitingAgentResponse {
-                        Section("Task") {
-                            Text(taskAwaitingAgentResponse.title)
-                        }
-                    }
+                    if isLoadingAgentResponseDialogData {
+                        ProgressView("Loading task details...")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    } else if let agentResponseDialogLoadError {
+                        Text(agentResponseDialogLoadError)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if let agentResponseDialogData {
+                        taskContextSections(for: agentResponseDialogData)
 
-                    Section("Agent Question") {
-                        ScrollView {
-                            Text(agentQuestionForSelectedTask)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .textSelection(.enabled)
-                        }
-                        .frame(minHeight: 160)
-                    }
-
-                    Section("Your Response") {
-                        TextEditor(text: $agentResponseText)
+                        Section("Agent Question") {
+                            ScrollView {
+                                Text(agentResponseDialogData.agentQuestionText ?? "The agent has not asked a question yet.")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .textSelection(.enabled)
+                            }
                             .frame(minHeight: 160)
+                        }
+
+                        Section("Your Response") {
+                            TextEditor(text: $agentResponseText)
+                                .frame(minHeight: 160)
+                        }
                     }
                 }
                 .navigationTitle("Respond to Agent")
+                .task(id: selection.id) {
+                    loadAgentResponseDialogData(for: selection.id)
+                }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") {
@@ -137,30 +153,38 @@ struct KanbanBoardDetailView: View {
             }
             .frame(minWidth: 620, minHeight: 420)
         }
-        .sheet(isPresented: $isShowingReviewDialog) {
+        .sheet(item: $reviewDialogSelection) { selection in
             NavigationStack {
                 Form {
-                    if let taskBeingReviewed {
-                        Section("Task") {
-                            Text(taskBeingReviewed.title)
-                        }
-                    }
+                    if isLoadingReviewDialogData {
+                        ProgressView("Loading task details...")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    } else if let reviewDialogLoadError {
+                        Text(reviewDialogLoadError)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if let reviewDialogData {
+                        taskContextSections(for: reviewDialogData)
 
-                    Section("Agent Output") {
-                        ScrollView {
-                            Text(agentOutputForSelectedReviewTask)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .textSelection(.enabled)
+                        Section("Agent Output") {
+                            ScrollView {
+                                Text(reviewDialogData.agentOutputText ?? "No agent output available.")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .textSelection(.enabled)
+                            }
+                            .frame(minHeight: 180)
                         }
-                        .frame(minHeight: 180)
-                    }
 
-                    Section("Reprocess Request") {
-                        TextEditor(text: $reviewReprocessText)
-                            .frame(minHeight: 130)
+                        Section("Reprocess Request") {
+                            TextEditor(text: $reviewReprocessText)
+                                .frame(minHeight: 130)
+                        }
                     }
                 }
                 .navigationTitle("Review Agent Output")
+                .task(id: selection.id) {
+                    loadReviewDialogData(for: selection.id)
+                }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") {
@@ -182,6 +206,46 @@ struct KanbanBoardDetailView: View {
                 }
             }
             .frame(minWidth: 680, minHeight: 460)
+        }
+        .sheet(item: $taskDetailsDialogSelection) { selection in
+            NavigationStack {
+                Form {
+                    if isLoadingTaskDetailsDialogData {
+                        ProgressView("Loading task details...")
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    } else if let taskDetailsDialogLoadError {
+                        Text(taskDetailsDialogLoadError)
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else if let taskDetailsDialogData {
+                        taskContextSections(for: taskDetailsDialogData)
+
+                        if let lastAgentMessage = taskDetailsDialogData.latestAgentMessageText,
+                           !lastAgentMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Section("Latest Agent Message") {
+                                ScrollView {
+                                    Text(lastAgentMessage)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .textSelection(.enabled)
+                                }
+                                .frame(minHeight: 140)
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("Task Details")
+                .task(id: selection.id) {
+                    loadTaskDetailsDialogData(for: selection.id)
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") {
+                            resetTaskInspectionForm()
+                        }
+                    }
+                }
+            }
+            .frame(minWidth: 640, minHeight: 420)
         }
         .alert("Could Not Create Task", isPresented: Binding(
             get: { taskCreationErrorMessage != nil },
@@ -324,7 +388,7 @@ struct KanbanBoardDetailView: View {
             case .needsReview:
                 beginReview(for: task)
             default:
-                break
+                beginTaskInspection(for: task)
             }
         }
         .draggable(TaskDragPayload(taskID: task.id, sourceStatus: task.status))
@@ -378,47 +442,28 @@ struct KanbanBoardDetailView: View {
         return !trimmedDetails.isEmpty && trimmedDetails != taskBeingEdited.details
     }
 
-    private var taskAwaitingAgentResponse: TaskItem? {
-        guard let taskAwaitingAgentResponseID else { return nil }
-        return board.tasks.first(where: { $0.id == taskAwaitingAgentResponseID })
-    }
-
     private var canSendAgentResponse: Bool {
-        guard let taskAwaitingAgentResponse else { return false }
-        guard taskAwaitingAgentResponse.status == .needsFeedback else { return false }
-        guard taskAwaitingAgentResponse.processIdentifier == nil else { return false }
-        guard taskAwaitingAgentResponse.sessionId?.isEmpty == false else { return false }
+        guard let agentResponseDialogData else { return false }
+        guard agentResponseDialogData.status == .needsFeedback else { return false }
+        guard !agentResponseDialogData.isProcessRunning else { return false }
+        guard agentResponseDialogData.sessionId?.isEmpty == false else { return false }
         let trimmedResponse = agentResponseText.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmedResponse.isEmpty
     }
 
-    private var agentQuestionForSelectedTask: String {
-        guard let taskAwaitingAgentResponse else { return "No task selected." }
-        return latestAgentQuestion(for: taskAwaitingAgentResponse)
-    }
-
-    private var taskBeingReviewed: TaskItem? {
-        guard let taskBeingReviewedID else { return nil }
-        return board.tasks.first(where: { $0.id == taskBeingReviewedID })
-    }
-
     private var canReprocessReviewedTask: Bool {
-        guard let taskBeingReviewed else { return false }
-        guard taskBeingReviewed.status == .needsReview else { return false }
-        guard taskBeingReviewed.processIdentifier == nil else { return false }
-        guard taskBeingReviewed.sessionId?.isEmpty == false else { return false }
+        guard let reviewDialogData else { return false }
+        guard reviewDialogData.status == .needsReview else { return false }
+        guard !reviewDialogData.isProcessRunning else { return false }
+        guard reviewDialogData.sessionId?.isEmpty == false else { return false }
         let trimmedRequest = reviewReprocessText.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmedRequest.isEmpty
     }
 
     private var canApproveReviewedTask: Bool {
+        guard reviewDialogData != nil else { return false }
         let trimmedRequest = reviewReprocessText.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmedRequest.isEmpty
-    }
-
-    private var agentOutputForSelectedReviewTask: String {
-        guard let taskBeingReviewed else { return "No task selected." }
-        return latestAgentOutput(for: taskBeingReviewed)
     }
 
     private func createTask() {
@@ -475,20 +520,32 @@ struct KanbanBoardDetailView: View {
 
     private func beginAgentResponse(for task: TaskItem) {
         guard task.status == .needsFeedback else { return }
-        taskAwaitingAgentResponseID = task.id
+        agentResponseDialogSelection = TaskDialogSelection(id: task.id)
+        agentResponseDialogData = nil
+        agentResponseDialogLoadError = nil
         agentResponseText = ""
-        isShowingAgentResponseDialog = true
     }
 
     private func beginReview(for task: TaskItem) {
         guard task.status == .needsReview else { return }
-        taskBeingReviewedID = task.id
+        reviewDialogSelection = TaskDialogSelection(id: task.id)
+        reviewDialogData = nil
+        reviewDialogLoadError = nil
         reviewReprocessText = ""
-        isShowingReviewDialog = true
+    }
+
+    private func beginTaskInspection(for task: TaskItem) {
+        taskDetailsDialogSelection = TaskDialogSelection(id: task.id)
+        taskDetailsDialogData = nil
+        taskDetailsDialogLoadError = nil
     }
 
     private func sendAgentResponse() {
-        guard let taskAwaitingAgentResponse else { return }
+        guard let selection = agentResponseDialogSelection else { return }
+        guard let taskAwaitingAgentResponse = fetchTask(with: selection.id) else {
+            agentResponseErrorMessage = "Unable to find this task."
+            return
+        }
         let trimmedResponse = agentResponseText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedResponse.isEmpty else { return }
 
@@ -512,12 +569,18 @@ struct KanbanBoardDetailView: View {
 
     private func resetAgentResponseForm() {
         agentResponseText = ""
-        taskAwaitingAgentResponseID = nil
-        isShowingAgentResponseDialog = false
+        agentResponseDialogSelection = nil
+        agentResponseDialogData = nil
+        agentResponseDialogLoadError = nil
+        isLoadingAgentResponseDialogData = false
     }
 
     private func reprocessReviewedTask() {
-        guard let taskBeingReviewed else { return }
+        guard let selection = reviewDialogSelection else { return }
+        guard let taskBeingReviewed = fetchTask(with: selection.id) else {
+            reviewActionErrorMessage = "Unable to find this task."
+            return
+        }
         let trimmedRequest = reviewReprocessText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedRequest.isEmpty else { return }
 
@@ -540,7 +603,11 @@ struct KanbanBoardDetailView: View {
     }
 
     private func approveReviewedTask() {
-        guard let taskBeingReviewed else { return }
+        guard let selection = reviewDialogSelection else { return }
+        guard let taskBeingReviewed = fetchTask(with: selection.id) else {
+            reviewActionErrorMessage = "Unable to find this task."
+            return
+        }
 
         do {
             let approved = try TaskItem.approve(taskBeingReviewed, modelContext: modelContext)
@@ -556,8 +623,92 @@ struct KanbanBoardDetailView: View {
 
     private func resetReviewForm() {
         reviewReprocessText = ""
-        taskBeingReviewedID = nil
-        isShowingReviewDialog = false
+        reviewDialogSelection = nil
+        reviewDialogData = nil
+        reviewDialogLoadError = nil
+        isLoadingReviewDialogData = false
+    }
+
+    private func resetTaskInspectionForm() {
+        taskDetailsDialogSelection = nil
+        taskDetailsDialogData = nil
+        taskDetailsDialogLoadError = nil
+        isLoadingTaskDetailsDialogData = false
+    }
+
+    private func loadAgentResponseDialogData(for taskID: UUID) {
+        isLoadingAgentResponseDialogData = true
+        agentResponseDialogLoadError = nil
+
+        guard let task = fetchTask(with: taskID) else {
+            agentResponseDialogData = nil
+            agentResponseDialogLoadError = "Task no longer exists."
+            isLoadingAgentResponseDialogData = false
+            return
+        }
+        agentResponseDialogData = makeLoadedTaskDialogData(for: task)
+
+        isLoadingAgentResponseDialogData = false
+    }
+
+    private func loadReviewDialogData(for taskID: UUID) {
+        isLoadingReviewDialogData = true
+        reviewDialogLoadError = nil
+
+        guard let task = fetchTask(with: taskID) else {
+            reviewDialogData = nil
+            reviewDialogLoadError = "Task no longer exists."
+            isLoadingReviewDialogData = false
+            return
+        }
+        reviewDialogData = makeLoadedTaskDialogData(for: task)
+
+        isLoadingReviewDialogData = false
+    }
+
+    private func loadTaskDetailsDialogData(for taskID: UUID) {
+        isLoadingTaskDetailsDialogData = true
+        taskDetailsDialogLoadError = nil
+
+        guard let task = fetchTask(with: taskID) else {
+            taskDetailsDialogData = nil
+            taskDetailsDialogLoadError = "Task no longer exists."
+            isLoadingTaskDetailsDialogData = false
+            return
+        }
+        taskDetailsDialogData = makeLoadedTaskDialogData(for: task)
+
+        isLoadingTaskDetailsDialogData = false
+    }
+
+    private func fetchTask(with id: UUID) -> TaskItem? {
+        let descriptor = FetchDescriptor<TaskItem>(
+            predicate: #Predicate<TaskItem> { task in
+                task.id == id
+            }
+        )
+        return try? modelContext.fetch(descriptor).first
+    }
+
+    private func makeLoadedTaskDialogData(for task: TaskItem) -> LoadedTaskDialogData {
+        LoadedTaskDialogData(
+            id: task.id,
+            title: task.title,
+            status: task.status,
+            statusTitle: task.status.displayTitle,
+            detailsText: formattedTaskDetails(for: task),
+            latestAgentMessageText: normalizedText(task.lastAgentMessage),
+            agentQuestionText: latestAgentQuestion(for: task),
+            agentOutputText: latestAgentOutput(for: task),
+            sessionId: task.sessionId,
+            isProcessRunning: task.processIdentifier != nil
+        )
+    }
+
+    private func normalizedText(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return normalized.isEmpty ? nil : normalized
     }
 
     private func latestAgentQuestion(for task: TaskItem) -> String {
@@ -609,6 +760,34 @@ struct KanbanBoardDetailView: View {
         return "No agent output available."
     }
 
+    @ViewBuilder
+    private func taskContextSections(for task: LoadedTaskDialogData) -> some View {
+        Section("Task") {
+            Text(task.title)
+                .font(.headline)
+            Text("Status: \(task.statusTitle)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
+        Section("Initial Prompt / Details") {
+            ScrollView {
+                Text(task.detailsText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(minHeight: 130)
+        }
+    }
+
+    private func formattedTaskDetails(for task: TaskItem) -> String {
+        let trimmedDetails = task.details.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedDetails.isEmpty {
+            return "No details provided."
+        }
+        return trimmedDetails
+    }
+
     private func cloneTaskInstructions(_ task: TaskItem) {
         do {
             _ = try TaskItem.cloneInstructions(
@@ -620,4 +799,21 @@ struct KanbanBoardDetailView: View {
             taskCreationErrorMessage = error.localizedDescription
         }
     }
+}
+
+private struct TaskDialogSelection: Identifiable {
+    let id: UUID
+}
+
+private struct LoadedTaskDialogData: Identifiable {
+    let id: UUID
+    let title: String
+    let status: TaskStatus
+    let statusTitle: String
+    let detailsText: String
+    let latestAgentMessageText: String?
+    let agentQuestionText: String?
+    let agentOutputText: String?
+    let sessionId: String?
+    let isProcessRunning: Bool
 }
