@@ -50,6 +50,19 @@ struct ContentView: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .background(themeStore.sidebarBackground)
+            .safeAreaInset(edge: .top) {
+                HStack {
+                    Button {
+                        isShowingThemeSettingsDialog = true
+                    } label: {
+                        Label("Theme", systemImage: "paintpalette")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+            }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
             .toolbar {
                 ToolbarItem {
@@ -57,13 +70,6 @@ struct ContentView: View {
                         isShowingCreateBoardDialog = true
                     } label: {
                         Label("New Board", systemImage: "plus")
-                    }
-                }
-                ToolbarItem {
-                    Button {
-                        isShowingThemeSettingsDialog = true
-                    } label: {
-                        Label("Theme", systemImage: "paintpalette")
                     }
                 }
             }
