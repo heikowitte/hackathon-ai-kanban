@@ -29,7 +29,7 @@ struct ThemeSettingsDialogView: View {
                 }
                 .padding(20)
             }
-            .background(themeStore.appBackground.ignoresSafeArea())
+            .background(themeStore.dialogGradient.ignoresSafeArea())
             .navigationTitle("Theme Settings")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -117,7 +117,11 @@ struct ThemeSettingsDialogView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(.white.opacity(0.8))
+                            .fill(themeStore.dialogGradient)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(themeStore.panelStrokeColor)
+                            )
                     )
                 }
             }
@@ -140,7 +144,7 @@ struct ThemeSettingsDialogView: View {
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.white.opacity(0.76))
+                .fill(themeStore.dialogGradient)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)

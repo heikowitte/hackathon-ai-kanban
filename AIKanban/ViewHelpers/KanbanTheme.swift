@@ -10,7 +10,19 @@ enum KanbanTheme {
     }
 
     static func columnFillGradient(for status: TaskStatus, theme: ThemeStore) -> LinearGradient {
-        LinearGradient(
+        if theme.selectedTheme == .cyberpunk {
+            return LinearGradient(
+                colors: [
+                    theme.color(for: .appBackgroundStart).opacity(0.94),
+                    theme.color(for: .appBackgroundEnd).opacity(0.92),
+                    theme.statusColor(for: status).opacity(0.24)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        return LinearGradient(
             colors: [
                 .white.opacity(0.94),
                 theme.statusColor(for: status).opacity(0.18)

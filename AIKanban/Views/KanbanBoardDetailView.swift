@@ -81,6 +81,7 @@ struct KanbanBoardDetailView: View {
 
                             Section("Prompt") {
                                 TextEditor(text: $newTaskPrompt)
+                                    .scrollContentBackground(.hidden)
                                     .frame(minHeight: 140)
                             }
                         }
@@ -108,6 +109,8 @@ struct KanbanBoardDetailView: View {
                     }
                 }
             }
+            .background(themeStore.dialogGradient.ignoresSafeArea())
+            .presentationBackground(themeStore.dialogGradient)
             .frame(minWidth: 540, minHeight: 320)
         }
         .sheet(isPresented: $isShowingEditTaskDialog) {
@@ -125,6 +128,7 @@ struct KanbanBoardDetailView: View {
 
                             Section("Details") {
                                 TextEditor(text: $editedTaskDetails)
+                                    .scrollContentBackground(.hidden)
                                     .frame(minHeight: 180)
                             }
                         }
@@ -152,6 +156,8 @@ struct KanbanBoardDetailView: View {
                     }
                 }
             }
+            .background(themeStore.dialogGradient.ignoresSafeArea())
+            .presentationBackground(themeStore.dialogGradient)
             .frame(minWidth: 540, minHeight: 320)
         }
         .sheet(item: $agentResponseDialogSelection) { selection in
@@ -209,6 +215,8 @@ struct KanbanBoardDetailView: View {
                     }
                 }
             }
+            .background(themeStore.dialogGradient.ignoresSafeArea())
+            .presentationBackground(themeStore.dialogGradient)
             .frame(minWidth: 620, minHeight: 420)
         }
         .sheet(item: $reviewDialogSelection) { selection in
@@ -272,6 +280,8 @@ struct KanbanBoardDetailView: View {
                     }
                 }
             }
+            .background(themeStore.dialogGradient.ignoresSafeArea())
+            .presentationBackground(themeStore.dialogGradient)
             .frame(minWidth: 680, minHeight: 460)
         }
         .sheet(item: $taskDetailsDialogSelection) { selection in
@@ -319,6 +329,8 @@ struct KanbanBoardDetailView: View {
                     }
                 }
             }
+            .background(themeStore.dialogGradient.ignoresSafeArea())
+            .presentationBackground(themeStore.dialogGradient)
             .frame(minWidth: 640, minHeight: 420)
         }
         .alert("Could Not Create Task", isPresented: Binding(
@@ -363,12 +375,23 @@ struct KanbanBoardDetailView: View {
     private func kanbanColumn(for status: TaskStatus) -> some View {
         let tasks = tasks(for: status)
         let statusColor = themeStore.statusColor(for: status)
+        let isCyberpunk = themeStore.selectedTheme == .cyberpunk
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label(status.displayTitle, systemImage: status.symbolName)
                     .font(KanbanTheme.displayFont(size: 24))
-                    .foregroundStyle(themeStore.textPrimary)
+                    .foregroundStyle(isCyberpunk ? statusColor : themeStore.textPrimary)
+                    .padding(.horizontal, isCyberpunk ? 10 : 0)
+                    .padding(.vertical, isCyberpunk ? 6 : 0)
+                    .background(
+                        Capsule()
+                            .fill(isCyberpunk ? Color.black.opacity(0.58) : .clear)
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(isCyberpunk ? statusColor.opacity(0.72) : .clear, lineWidth: 1)
+                    )
                 Spacer()
                 if status == .todo {
                     Button {
@@ -376,9 +399,16 @@ struct KanbanBoardDetailView: View {
                     } label: {
                         Image(systemName: "plus")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(statusColor)
+                            .foregroundStyle(isCyberpunk ? Color.black.opacity(0.82) : statusColor)
                             .padding(7)
-                            .background(statusColor.opacity(0.16), in: Circle())
+                            .background(
+                                (isCyberpunk ? statusColor.opacity(0.90) : statusColor.opacity(0.16)),
+                                in: Circle()
+                            )
+                            .overlay(
+                                Circle()
+                                    .stroke(isCyberpunk ? statusColor.opacity(0.72) : .clear, lineWidth: 1)
+                            )
                     }
                     .buttonStyle(.plain)
                     .help("Add Task")
@@ -388,10 +418,10 @@ struct KanbanBoardDetailView: View {
                     .foregroundStyle(statusColor)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(statusColor.opacity(0.16), in: Capsule())
+                    .background(isCyberpunk ? Color.black.opacity(0.58) : statusColor.opacity(0.16), in: Capsule())
                     .overlay(
                         Capsule()
-                            .stroke(statusColor.opacity(0.24), lineWidth: 1)
+                            .stroke(isCyberpunk ? statusColor.opacity(0.72) : statusColor.opacity(0.24), lineWidth: 1)
                     )
             }
 
@@ -1105,6 +1135,7 @@ struct KanbanBoardDetailView: View {
         TextEditor(text: text)
             .font(.body)
             .foregroundStyle(themeStore.textPrimary)
+            .scrollContentBackground(.hidden)
             .frame(minHeight: minHeight, maxHeight: 220)
             .padding(6)
             .background(themeStore.dialogGradient)

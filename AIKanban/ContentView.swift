@@ -50,29 +50,7 @@ struct ContentView: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .background(themeStore.sidebarBackground)
-            .safeAreaInset(edge: .top) {
-                HStack {
-                    Button {
-                        isShowingThemeSettingsDialog = true
-                    } label: {
-                        Label("Theme", systemImage: "paintpalette")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .padding(.top, 6)
-            }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
-            .toolbar {
-                ToolbarItem {
-                    Button {
-                        isShowingCreateBoardDialog = true
-                    } label: {
-                        Label("New Board", systemImage: "plus")
-                    }
-                }
-            }
         } detail: {
             if let selectedBoard {
                 KanbanBoardDetailView(
@@ -98,8 +76,26 @@ struct ContentView: View {
             }
         }
         .background(themeStore.appBackground.ignoresSafeArea())
+        .toolbar {
+            ToolbarItem {
+                Button {
+                    isShowingCreateBoardDialog = true
+                } label: {
+                    Label("New Board", systemImage: "plus")
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    isShowingThemeSettingsDialog = true
+                } label: {
+                    Image(systemName: "paintpalette")
+                }
+                .help("Theme Settings")
+            }
+        }
         .sheet(isPresented: $isShowingThemeSettingsDialog) {
             ThemeSettingsDialogView()
+                .presentationBackground(themeStore.dialogGradient)
         }
         .sheet(isPresented: $isShowingCreateBoardDialog) {
             NavigationStack {
@@ -136,6 +132,8 @@ struct ContentView: View {
                     }
                 }
             }
+            .background(themeStore.dialogGradient.ignoresSafeArea())
+            .presentationBackground(themeStore.dialogGradient)
             .frame(minWidth: 500, minHeight: 220)
         }
         .sheet(isPresented: $isShowingRenameBoardDialog) {
@@ -169,6 +167,8 @@ struct ContentView: View {
                     }
                 }
             }
+            .background(themeStore.dialogGradient.ignoresSafeArea())
+            .presentationBackground(themeStore.dialogGradient)
             .frame(minWidth: 420, minHeight: 180)
         }
         .confirmationDialog(

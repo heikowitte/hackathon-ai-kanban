@@ -38,14 +38,14 @@ enum AppTheme: String, CaseIterable, Identifiable {
             ]
         case .cyberpunk:
             [
-                .appBackgroundStart: RGBAColor(hex: "#130F30"),
-                .appBackgroundEnd: RGBAColor(hex: "#2A1044"),
+                .appBackgroundStart: RGBAColor(hex: "#080012"),
+                .appBackgroundEnd: RGBAColor(hex: "#1A0330"),
                 .textPrimary: RGBAColor(hex: "#F9F7FF"),
-                .todo: RGBAColor(hex: "#00F5FF"),
-                .needsFeedback: RGBAColor(hex: "#FF2E9A"),
-                .inProgress: RGBAColor(hex: "#00FFA3"),
-                .needsReview: RGBAColor(hex: "#FFD60A"),
-                .done: RGBAColor(hex: "#A78BFA")
+                .todo: RGBAColor(hex: "#00F7FF"),
+                .needsFeedback: RGBAColor(hex: "#FF1F8F"),
+                .inProgress: RGBAColor(hex: "#39FF14"),
+                .needsReview: RGBAColor(hex: "#FFE600"),
+                .done: RGBAColor(hex: "#B026FF")
             ]
         case .serious:
             [
@@ -196,7 +196,19 @@ final class ThemeStore: ObservableObject {
     }
 
     var sidebarBackground: LinearGradient {
-        LinearGradient(
+        if selectedTheme == .cyberpunk {
+            return LinearGradient(
+                colors: [
+                    color(for: .appBackgroundStart).opacity(0.94),
+                    color(for: .appBackgroundEnd).opacity(0.92),
+                    statusColor(for: .needsFeedback).opacity(0.12)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        return LinearGradient(
             colors: [
                 .white.opacity(0.58),
                 color(for: .appBackgroundStart).opacity(0.34),
@@ -208,7 +220,19 @@ final class ThemeStore: ObservableObject {
     }
 
     var boardBackground: LinearGradient {
-        LinearGradient(
+        if selectedTheme == .cyberpunk {
+            return LinearGradient(
+                colors: [
+                    color(for: .appBackgroundStart).opacity(0.98),
+                    statusColor(for: .done).opacity(0.10),
+                    color(for: .appBackgroundEnd).opacity(0.96)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        return LinearGradient(
             colors: [
                 color(for: .appBackgroundStart).opacity(0.30),
                 .white.opacity(0.16),
@@ -220,11 +244,11 @@ final class ThemeStore: ObservableObject {
     }
 
     var decorativeSpotA: Color {
-        statusColor(for: .needsFeedback).opacity(0.20)
+        statusColor(for: .needsFeedback).opacity(selectedTheme == .cyberpunk ? 0.32 : 0.20)
     }
 
     var decorativeSpotB: Color {
-        statusColor(for: .todo).opacity(0.18)
+        statusColor(for: .todo).opacity(selectedTheme == .cyberpunk ? 0.28 : 0.18)
     }
 
     var textPrimary: Color {
@@ -236,7 +260,19 @@ final class ThemeStore: ObservableObject {
     }
 
     var dialogGradient: LinearGradient {
-        LinearGradient(
+        if selectedTheme == .cyberpunk {
+            return LinearGradient(
+                colors: [
+                    statusColor(for: .done).opacity(0.12),
+                    color(for: .appBackgroundStart).opacity(0.90),
+                    color(for: .appBackgroundEnd).opacity(0.86)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        return LinearGradient(
             colors: [
                 .white.opacity(0.84),
                 color(for: .appBackgroundStart).opacity(0.28),
@@ -248,7 +284,7 @@ final class ThemeStore: ObservableObject {
     }
 
     var panelStrokeColor: Color {
-        textPrimary.opacity(0.18)
+        textPrimary.opacity(selectedTheme == .cyberpunk ? 0.34 : 0.18)
     }
 
     func color(for slot: ThemeColorSlot, theme: AppTheme? = nil) -> Color {
