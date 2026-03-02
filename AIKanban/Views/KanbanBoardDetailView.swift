@@ -15,6 +15,10 @@ struct KanbanBoardDetailView: View {
     @State private var taskAwaitingAgentResponseID: UUID?
     @State private var agentResponseText = ""
     @State private var agentResponseErrorMessage: String?
+    @State private var isShowingReviewDialog = false
+    @State private var taskBeingReviewedID: UUID?
+    @State private var reviewReprocessText = ""
+    @State private var reviewActionErrorMessage: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -133,6 +137,52 @@ struct KanbanBoardDetailView: View {
             }
             .frame(minWidth: 620, minHeight: 420)
         }
+        .sheet(isPresented: $isShowingReviewDialog) {
+            NavigationStack {
+                Form {
+                    if let taskBeingReviewed {
+                        Section("Task") {
+                            Text(taskBeingReviewed.title)
+                        }
+                    }
+
+                    Section("Agent Output") {
+                        ScrollView {
+                            Text(agentOutputForSelectedReviewTask)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                        .frame(minHeight: 180)
+                    }
+
+                    Section("Reprocess Request") {
+                        TextEditor(text: $reviewReprocessText)
+                            .frame(minHeight: 130)
+                    }
+                }
+                .navigationTitle("Review Agent Output")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            resetReviewForm()
+                        }
+                    }
+                    ToolbarItem(placement: .automatic) {
+                        Button("Reprocess") {
+                            reprocessReviewedTask()
+                        }
+                        .disabled(!canReprocessReviewedTask)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Approve") {
+                            approveReviewedTask()
+                        }
+                        .disabled(!canApproveReviewedTask)
+                    }
+                }
+            }
+            .frame(minWidth: 680, minHeight: 460)
+        }
         .alert("Could Not Create Task", isPresented: Binding(
             get: { taskCreationErrorMessage != nil },
             set: { isPresented in
@@ -156,6 +206,18 @@ struct KanbanBoardDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(agentResponseErrorMessage ?? "Unknown error")
+        }
+        .alert("Could Not Complete Review Action", isPresented: Binding(
+            get: { reviewActionErrorMessage != nil },
+            set: { isPresented in
+                if !isPresented {
+                    reviewActionErrorMessage = nil
+                }
+            }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(reviewActionErrorMessage ?? "Unknown error")
         }
     }
 
@@ -256,8 +318,14 @@ struct KanbanBoardDetailView: View {
             }
         }
         .onTapGesture(count: 2) {
-            guard task.status == .needsFeedback else { return }
-            beginAgentResponse(for: task)
+            switch task.status {
+            case .needsFeedback:
+                beginAgentResponse(for: task)
+            case .needsReview:
+                beginReview(for: task)
+            default:
+                break
+            }
         }
         .draggable(TaskDragPayload(taskID: task.id, sourceStatus: task.status))
     }
@@ -329,6 +397,30 @@ struct KanbanBoardDetailView: View {
         return latestAgentQuestion(for: taskAwaitingAgentResponse)
     }
 
+    private var taskBeingReviewed: TaskItem? {
+        guard let taskBeingReviewedID else { return nil }
+        return board.tasks.first(where: { $0.id == taskBeingReviewedID })
+    }
+
+    private var canReprocessReviewedTask: Bool {
+        guard let taskBeingReviewed else { return false }
+        guard taskBeingReviewed.status == .needsReview else { return false }
+        guard taskBeingReviewed.processIdentifier == nil else { return false }
+        guard taskBeingReviewed.sessionId?.isEmpty == false else { return false }
+        let trimmedRequest = reviewReprocessText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmedRequest.isEmpty
+    }
+
+    private var canApproveReviewedTask: Bool {
+        let trimmedRequest = reviewReprocessText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedRequest.isEmpty
+    }
+
+    private var agentOutputForSelectedReviewTask: String {
+        guard let taskBeingReviewed else { return "No task selected." }
+        return latestAgentOutput(for: taskBeingReviewed)
+    }
+
     private func createTask() {
         let title = newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let prompt = newTaskPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -388,6 +480,13 @@ struct KanbanBoardDetailView: View {
         isShowingAgentResponseDialog = true
     }
 
+    private func beginReview(for task: TaskItem) {
+        guard task.status == .needsReview else { return }
+        taskBeingReviewedID = task.id
+        reviewReprocessText = ""
+        isShowingReviewDialog = true
+    }
+
     private func sendAgentResponse() {
         guard let taskAwaitingAgentResponse else { return }
         let trimmedResponse = agentResponseText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -417,6 +516,50 @@ struct KanbanBoardDetailView: View {
         isShowingAgentResponseDialog = false
     }
 
+    private func reprocessReviewedTask() {
+        guard let taskBeingReviewed else { return }
+        let trimmedRequest = reviewReprocessText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRequest.isEmpty else { return }
+
+        do {
+            let requested = try TaskExecutionAction.requestChanges(
+                trimmedRequest,
+                taskID: taskBeingReviewed.id,
+                in: board,
+                modelContext: modelContext
+            )
+
+            if requested {
+                resetReviewForm()
+            } else {
+                reviewActionErrorMessage = "Unable to reprocess this task."
+            }
+        } catch {
+            reviewActionErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func approveReviewedTask() {
+        guard let taskBeingReviewed else { return }
+
+        do {
+            let approved = try TaskItem.approve(taskBeingReviewed, modelContext: modelContext)
+            if approved {
+                resetReviewForm()
+            } else {
+                reviewActionErrorMessage = "Unable to move this task to done."
+            }
+        } catch {
+            reviewActionErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func resetReviewForm() {
+        reviewReprocessText = ""
+        taskBeingReviewedID = nil
+        isShowingReviewDialog = false
+    }
+
     private func latestAgentQuestion(for task: TaskItem) -> String {
         let latestMessage = task.lastAgentMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let latestMessage, !latestMessage.isEmpty {
@@ -434,6 +577,36 @@ struct KanbanBoardDetailView: View {
         }
 
         return "The agent has not asked a question yet."
+    }
+
+    private func latestAgentOutput(for task: TaskItem) -> String {
+        let latestMessage = task.lastAgentMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let latestAgentLog = task.logs
+            .filter { $0.role == .agent }
+            .sorted { $0.timestamp > $1.timestamp }
+            .first?.text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let latestMessage, !latestMessage.isEmpty,
+           let latestAgentLog, !latestAgentLog.isEmpty {
+            if latestMessage.contains(latestAgentLog) {
+                return latestMessage
+            }
+            if latestAgentLog.contains(latestMessage) {
+                return latestAgentLog
+            }
+            return "\(latestMessage)\n\n\(latestAgentLog)"
+        }
+
+        if let latestMessage, !latestMessage.isEmpty {
+            return latestMessage
+        }
+
+        if let latestAgentLog, !latestAgentLog.isEmpty {
+            return latestAgentLog
+        }
+
+        return "No agent output available."
     }
 
     private func cloneTaskInstructions(_ task: TaskItem) {
