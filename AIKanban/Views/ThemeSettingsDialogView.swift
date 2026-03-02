@@ -18,6 +18,14 @@ struct ThemeSettingsDialogView: View {
         .done
     ]
 
+    private var isCyberpunk: Bool {
+        themeStore.selectedTheme == .cyberpunk
+    }
+
+    private var dialogTextColor: Color {
+        isCyberpunk ? .white : themeStore.textPrimary
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -30,6 +38,7 @@ struct ThemeSettingsDialogView: View {
                 .padding(20)
             }
             .background(themeStore.dialogGradient.ignoresSafeArea())
+            .foregroundStyle(dialogTextColor)
             .navigationTitle("Theme Settings")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -60,6 +69,8 @@ struct ThemeSettingsDialogView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .tint(themeStore.statusColor(for: .todo))
+            .environment(\.colorScheme, isCyberpunk ? .dark : .light)
         }
         .padding(14)
         .background(themeCard)
@@ -135,7 +146,7 @@ struct ThemeSettingsDialogView: View {
         HStack(spacing: 12) {
             Text(slot.displayTitle)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(themeStore.textPrimary)
+                .foregroundStyle(dialogTextColor)
             Spacer()
             ColorPicker("", selection: themeStore.binding(for: slot), supportsOpacity: false)
                 .labelsHidden()
@@ -154,10 +165,18 @@ struct ThemeSettingsDialogView: View {
 
     private var themeCard: some View {
         RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(themeStore.dialogGradient)
+            .fill(
+                isCyberpunk
+                    ? AnyShapeStyle(Color.black.opacity(0.42))
+                    : AnyShapeStyle(themeStore.dialogGradient)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(themeStore.panelStrokeColor)
+                    .stroke(
+                        isCyberpunk
+                            ? AnyShapeStyle(Color.white.opacity(0.24))
+                            : AnyShapeStyle(themeStore.panelStrokeColor)
+                    )
             )
     }
 }

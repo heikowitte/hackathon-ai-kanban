@@ -20,7 +20,6 @@ struct ContentView: View {
     @State private var creationErrorMessage: String?
     @State private var boardActionErrorMessage: String?
     @State private var isShowingRenameBoardDialog = false
-    @State private var renameBoardDialogTab: ContentDialogTab = .details
     @State private var boardBeingRenamedID: UUID?
     @State private var renameBoardName = ""
     @State private var isShowingDeleteBoardConfirmation = false
@@ -138,16 +137,8 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingRenameBoardDialog) {
             NavigationStack {
-                VStack(spacing: 12) {
-                    dialogTabPicker(selection: $renameBoardDialogTab)
-
-                    if renameBoardDialogTab == .details {
-                        Form {
-                            TextField("Board name", text: $renameBoardName)
-                        }
-                    } else {
-                        boardDialogHistoryPlaceholder()
-                    }
+                Form {
+                    TextField("Board name", text: $renameBoardName)
                 }
                 .scrollContentBackground(.hidden)
                 .background(themeStore.dialogGradient)
@@ -299,6 +290,10 @@ struct ContentView: View {
 
         if panel.runModal() == .OK {
             selectedBoardFolderURL = panel.url
+            if newBoardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let selectedFolderURL = panel.url {
+                newBoardName = selectedFolderURL.lastPathComponent
+            }
         }
     }
 
@@ -332,37 +327,7 @@ struct ContentView: View {
     private func resetRenameBoardForm() {
         renameBoardName = ""
         boardBeingRenamedID = nil
-        renameBoardDialogTab = .details
         isShowingRenameBoardDialog = false
-    }
-
-    @ViewBuilder
-    private func dialogTabPicker(selection: Binding<ContentDialogTab>) -> some View {
-        Picker("", selection: selection) {
-            ForEach(ContentDialogTab.allCases) { tab in
-                Text(tab.title).tag(tab)
-            }
-        }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
-    }
-
-    @ViewBuilder
-    private func boardDialogHistoryPlaceholder() -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("No Agent History")
-                    .font(KanbanTheme.displayFont(size: 24))
-                    .foregroundStyle(themeStore.textPrimary)
-
-                Text("Board setup dialogs do not have task-level conversation history. Open a task dialog to view agent conversation.")
-                    .font(.body)
-                    .foregroundStyle(themeStore.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 
     private func beginDelete(_ board: Board) {
@@ -393,20 +358,4 @@ struct ContentView: View {
     ContentView()
         .environmentObject(ThemeStore())
         .modelContainer(for: [Board.self, TaskItem.self, LogEntry.self], inMemory: true)
-}
-
-private enum ContentDialogTab: String, CaseIterable, Identifiable {
-    case details
-    case history
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .details:
-            "Details"
-        case .history:
-            "History"
-        }
-    }
 }

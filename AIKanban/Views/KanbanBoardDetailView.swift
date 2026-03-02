@@ -79,10 +79,30 @@ struct KanbanBoardDetailView: View {
                         Form {
                             TextField("Title", text: $newTaskTitle)
 
-                            Section("Prompt") {
-                                TextEditor(text: $newTaskPrompt)
-                                    .scrollContentBackground(.hidden)
-                                    .frame(minHeight: 140)
+                            Section {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Label("Agent Prompt", systemImage: "text.bubble")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(themeStore.statusColor(for: .needsFeedback))
+
+                                    ZStack(alignment: .topLeading) {
+                                        if newTaskPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                            Text("Describe what you want the agent to build, fix, or review.")
+                                                .font(.body)
+                                                .foregroundStyle(themeStore.textSecondary)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 14)
+                                        }
+
+                                        TextEditor(text: $newTaskPrompt)
+                                            .scrollContentBackground(.hidden)
+                                            .frame(minHeight: 140)
+                                    }
+
+                                    Text("This instruction is sent to the agent when the task starts.")
+                                        .font(.caption)
+                                        .foregroundStyle(themeStore.textSecondary)
+                                }
                             }
                         }
                     } else {
@@ -970,7 +990,7 @@ struct KanbanBoardDetailView: View {
             }
         }
 
-        dialogSection("Initial Prompt / Details") {
+        dialogSection("Initial Agent Prompt") {
             selectableTextBlock(task.detailsText, minHeight: 140)
         }
     }
@@ -1003,12 +1023,25 @@ struct KanbanBoardDetailView: View {
 
     @ViewBuilder
     private func dialogTabPicker(selection: Binding<DialogTab>) -> some View {
+        let isCyberpunk = themeStore.selectedTheme == .cyberpunk
         Picker("", selection: selection) {
             ForEach(DialogTab.allCases) { tab in
                 Text(tab.title).tag(tab)
             }
         }
         .pickerStyle(.segmented)
+        .tint(themeStore.statusColor(for: .todo))
+        .environment(\.colorScheme, isCyberpunk ? .dark : .light)
+        .padding(.horizontal, 2)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(isCyberpunk ? Color.black.opacity(0.45) : .clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(isCyberpunk ? Color.white.opacity(0.22) : .clear, lineWidth: 1)
+        )
     }
 
     @ViewBuilder
