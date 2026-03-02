@@ -15,6 +15,9 @@ struct KanbanBoardDetailView: View {
     @State private var editedTaskTitle = ""
     @State private var editedTaskDetails = ""
     @State private var taskCreationErrorMessage: String?
+    @State private var taskActionErrorMessage: String?
+    @State private var isShowingDeleteTaskConfirmation = false
+    @State private var taskPendingDeleteID: UUID?
     @State private var agentResponseDialogSelection: TaskDialogSelection?
     @State private var agentResponseDialogTab: DialogTab = .details
     @State private var agentResponseText = ""
@@ -358,6 +361,18 @@ struct KanbanBoardDetailView: View {
             .presentationBackground(themeStore.dialogGradient)
             .frame(minWidth: 640, minHeight: 420)
         }
+        .confirmationDialog(
+            "Delete Task?",
+            isPresented: $isShowingDeleteTaskConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Task", role: .destructive) {
+                deletePendingTask()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This permanently deletes the task and its conversation history.")
+        }
         .alert("Could Not Create Task", isPresented: Binding(
             get: { taskCreationErrorMessage != nil },
             set: { isPresented in
@@ -393,6 +408,18 @@ struct KanbanBoardDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(reviewActionErrorMessage ?? "Unknown error")
+        }
+        .alert("Task Action Failed", isPresented: Binding(
+            get: { taskActionErrorMessage != nil },
+            set: { isPresented in
+                if !isPresented {
+                    taskActionErrorMessage = nil
+                }
+            }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(taskActionErrorMessage ?? "Unknown error")
         }
     }
 
@@ -498,6 +525,9 @@ struct KanbanBoardDetailView: View {
             .contextMenu {
                 Button("Duplicate") {
                     cloneTaskInstructions(task)
+                }
+                Button("Delete Task", role: .destructive) {
+                    beginDeleteTask(task)
                 }
             }
             .onTapGesture(count: 2) {
@@ -1260,6 +1290,39 @@ struct KanbanBoardDetailView: View {
         } catch {
             taskCreationErrorMessage = error.localizedDescription
         }
+    }
+
+    private func beginDeleteTask(_ task: TaskItem) {
+        taskPendingDeleteID = task.id
+        isShowingDeleteTaskConfirmation = true
+    }
+
+    private func deletePendingTask() {
+        guard let taskPendingDeleteID else { return }
+        guard let task = board.tasks.first(where: { $0.id == taskPendingDeleteID }) else {
+            self.taskPendingDeleteID = nil
+            return
+        }
+
+        do {
+            try TaskItem.delete(task, modelContext: modelContext)
+            if taskBeingEditedID == taskPendingDeleteID {
+                resetEditTaskForm()
+            }
+            if taskDetailsDialogSelection?.id == taskPendingDeleteID {
+                resetTaskInspectionForm()
+            }
+            if agentResponseDialogSelection?.id == taskPendingDeleteID {
+                resetAgentResponseForm()
+            }
+            if reviewDialogSelection?.id == taskPendingDeleteID {
+                resetReviewForm()
+            }
+        } catch {
+            taskActionErrorMessage = error.localizedDescription
+        }
+
+        self.taskPendingDeleteID = nil
     }
 }
 

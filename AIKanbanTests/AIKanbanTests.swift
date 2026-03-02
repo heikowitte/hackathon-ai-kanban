@@ -91,6 +91,51 @@ struct AIKanbanTests {
     }
 
     @MainActor
+    @Test func boardFolderUpdateReplacesBookmark() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+
+        let board = try Board.create(name: "Folder Board", folderBookmark: Data([0x01]), modelContext: context)
+        try Board.updateFolder(board, to: Data([0x02, 0x03]), modelContext: context)
+
+        #expect(board.folderBookmark == Data([0x02, 0x03]))
+    }
+
+    @MainActor
+    @Test func duplicateBoardCopiesOnlyTodoTasks() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+
+        let board = try Board.create(name: "Roadmap", folderBookmark: Data([0xBC]), modelContext: context)
+        let todoTask = try TaskItem.create(title: "Plan milestones", details: "Define Q2 goals", board: board, modelContext: context)
+        let doneTask = try TaskItem.create(title: "Kickoff", details: "Already done", board: board, modelContext: context)
+        doneTask.status = .done
+        try context.save()
+
+        let duplicatedBoard = try Board.duplicateTodoTasks(from: board, modelContext: context)
+
+        #expect(duplicatedBoard.id != board.id)
+        #expect(duplicatedBoard.name == "Roadmap Copy")
+        #expect(duplicatedBoard.folderBookmark == board.folderBookmark)
+        #expect(duplicatedBoard.tasks.count == 1)
+        #expect(duplicatedBoard.tasks.first?.title == todoTask.title)
+        #expect(duplicatedBoard.tasks.first?.details == todoTask.details)
+        #expect(duplicatedBoard.tasks.first?.status == .todo)
+    }
+
+    @MainActor
+    @Test func duplicateBoardIncrementsCopySuffix() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+
+        let board = try Board.create(name: "Roadmap", folderBookmark: Data([0xBD]), modelContext: context)
+        _ = try Board.create(name: "Roadmap Copy", folderBookmark: Data([0xBE]), modelContext: context)
+
+        let duplicatedBoard = try Board.duplicateTodoTasks(from: board, modelContext: context)
+        #expect(duplicatedBoard.name == "Roadmap Copy 2")
+    }
+
+    @MainActor
     @Test func userTransitionsValidAndInvalid() throws {
         let container = try makeInMemoryContainer()
         let context = ModelContext(container)
@@ -171,6 +216,22 @@ struct AIKanbanTests {
         #expect(clone.details == original.details)
         #expect(clone.status == .todo)
         #expect(clone.board?.id == board.id)
+    }
+
+    @MainActor
+    @Test func deleteTaskRemovesTaskAndLogs() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Delete Task", folderBookmark: Data(), modelContext: context)
+        let task = try TaskItem.create(title: "Investigate bug", details: "Repro and fix", board: board, modelContext: context)
+        _ = try LogEntry.append(to: task, role: .agent, text: "Log", modelContext: context)
+
+        try TaskItem.delete(task, modelContext: context)
+
+        let taskCount = try context.fetchCount(FetchDescriptor<TaskItem>())
+        let logCount = try context.fetchCount(FetchDescriptor<LogEntry>())
+        #expect(taskCount == 0)
+        #expect(logCount == 0)
     }
 
     @MainActor

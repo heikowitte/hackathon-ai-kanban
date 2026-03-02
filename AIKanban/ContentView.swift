@@ -64,11 +64,18 @@ struct ContentView: View {
                 ForEach(boards) { board in
                     boardRow(for: board)
                         .tag(board.id)
+                        .help(boardFolderHoverText(for: board))
                         .listRowBackground(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .fill(boardAccent(for: board).opacity(0.12))
                         )
                         .contextMenu {
+                            Button("Duplicate Board") {
+                                duplicateBoard(board)
+                            }
+                            Button("Change Folder...") {
+                                changeBoardFolder(board)
+                            }
                             Button("Rename Board") {
                                 beginRename(board)
                             }
@@ -295,6 +302,30 @@ struct ContentView: View {
         return themeStore.statusColor(for: .done)
     }
 
+    private func boardFolderHoverText(for board: Board) -> String {
+        do {
+            let (folderURL, isStale) = try resolveBoardFolderURL(for: board)
+            let folderPath = folderURL.path(percentEncoded: false)
+            if isStale {
+                return "Folder: \(folderPath) (bookmark stale)"
+            }
+            return "Folder: \(folderPath)"
+        } catch {
+            return "Folder: Unavailable"
+        }
+    }
+
+    private func resolveBoardFolderURL(for board: Board) throws -> (url: URL, isStale: Bool) {
+        var isStale = false
+        let folderURL = try URL(
+            resolvingBookmarkData: board.folderBookmark,
+            options: [.withSecurityScope, .withoutUI],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        )
+        return (folderURL, isStale)
+    }
+
     private func createBoard() {
         let trimmedName = newBoardName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty, let selectedBoardFolderURL else { return }
@@ -371,6 +402,48 @@ struct ContentView: View {
     private func beginDelete(_ board: Board) {
         boardPendingDeleteID = board.id
         isShowingDeleteBoardConfirmation = true
+    }
+
+    private func duplicateBoard(_ board: Board) {
+        do {
+            let duplicatedBoard = try Board.duplicateTodoTasks(
+                from: board,
+                modelContext: modelContext
+            )
+            selectedBoardID = duplicatedBoard.id
+        } catch {
+            boardActionErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func changeBoardFolder(_ board: Board) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Select Folder"
+
+        if let resolvedURL = try? resolveBoardFolderURL(for: board).url {
+            panel.directoryURL = resolvedURL
+        }
+
+        guard panel.runModal() == .OK, let selectedURL = panel.url else { return }
+
+        do {
+            let bookmarkData = try selectedURL.bookmarkData(
+                options: [.withSecurityScope],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+            try Board.updateFolder(
+                board,
+                to: bookmarkData,
+                modelContext: modelContext
+            )
+        } catch {
+            boardActionErrorMessage = error.localizedDescription
+        }
     }
 
     private func deletePendingBoard() {

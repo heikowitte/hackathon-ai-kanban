@@ -40,6 +40,15 @@ extension TaskItem {
     }
 
     @MainActor
+    static func delete(
+        _ task: TaskItem,
+        modelContext: ModelContext
+    ) throws {
+        modelContext.delete(task)
+        try modelContext.save()
+    }
+
+    @MainActor
     static func start(
         _ task: TaskItem,
         modelContext: ModelContext
