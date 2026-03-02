@@ -4,6 +4,7 @@ import SwiftUI
 struct KanbanBoardDetailView: View {
     let board: Board
     let modelContext: ModelContext
+    @EnvironmentObject private var themeStore: ThemeStore
     @State private var isShowingAddTaskDialog = false
     @State private var newTaskTitle = ""
     @State private var newTaskPrompt = ""
@@ -30,17 +31,17 @@ struct KanbanBoardDetailView: View {
 
     var body: some View {
         ZStack {
-            KanbanTheme.boardBackground
+            themeStore.boardBackground
                 .ignoresSafeArea()
 
             Circle()
-                .fill(KanbanTheme.decorativeSpotA)
+                .fill(themeStore.decorativeSpotA)
                 .frame(width: 360, height: 360)
                 .blur(radius: 3)
                 .offset(x: -290, y: -180)
 
             Circle()
-                .fill(KanbanTheme.decorativeSpotB)
+                .fill(themeStore.decorativeSpotB)
                 .frame(width: 300, height: 300)
                 .blur(radius: 3)
                 .offset(x: 340, y: 200)
@@ -74,6 +75,8 @@ struct KanbanBoardDetailView: View {
                             .frame(minHeight: 140)
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .background(themeStore.dialogGradient)
                 .navigationTitle("New Task")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -105,6 +108,8 @@ struct KanbanBoardDetailView: View {
                             .frame(minHeight: 180)
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .background(themeStore.dialogGradient)
                 .navigationTitle("Edit Task Details")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -297,12 +302,13 @@ struct KanbanBoardDetailView: View {
     @ViewBuilder
     private func kanbanColumn(for status: TaskStatus) -> some View {
         let tasks = tasks(for: status)
+        let statusColor = themeStore.statusColor(for: status)
 
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label(status.displayTitle, systemImage: status.symbolName)
                     .font(KanbanTheme.displayFont(size: 24))
-                    .foregroundStyle(KanbanTheme.ink)
+                    .foregroundStyle(themeStore.textPrimary)
                 Spacer()
                 if status == .todo {
                     Button {
@@ -310,22 +316,22 @@ struct KanbanBoardDetailView: View {
                     } label: {
                         Image(systemName: "plus")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(status.themeColor)
+                            .foregroundStyle(statusColor)
                             .padding(7)
-                            .background(status.themeColor.opacity(0.16), in: Circle())
+                            .background(statusColor.opacity(0.16), in: Circle())
                     }
                     .buttonStyle(.plain)
                     .help("Add Task")
                 }
                 Text("\(tasks.count)")
                     .font(.caption.weight(.black))
-                    .foregroundStyle(status.themeColor)
+                    .foregroundStyle(statusColor)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(status.themeColor.opacity(0.16), in: Capsule())
+                    .background(statusColor.opacity(0.16), in: Capsule())
                     .overlay(
                         Capsule()
-                            .stroke(status.themeColor.opacity(0.24), lineWidth: 1)
+                            .stroke(statusColor.opacity(0.24), lineWidth: 1)
                     )
             }
 
@@ -333,7 +339,7 @@ struct KanbanBoardDetailView: View {
                 if tasks.isEmpty {
                     Text("No tasks")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(KanbanTheme.ink.opacity(0.56))
+                        .foregroundStyle(themeStore.textSecondary)
                         .padding(.top, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
@@ -348,19 +354,19 @@ struct KanbanBoardDetailView: View {
             .frame(maxHeight: .infinity, alignment: .top)
         }
         .padding(14)
-        .background(status.columnFillGradient)
+        .background(KanbanTheme.columnFillGradient(for: status, theme: themeStore))
         .overlay(alignment: .top) {
             RoundedRectangle(cornerRadius: KanbanTheme.columnCornerRadius, style: .continuous)
-                .fill(status.themeColor)
+                .fill(statusColor)
                 .frame(height: 8)
                 .padding(1)
         }
         .clipShape(RoundedRectangle(cornerRadius: KanbanTheme.columnCornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: KanbanTheme.columnCornerRadius, style: .continuous)
-                .stroke(status.themeColor.opacity(0.24), lineWidth: 1)
+                .stroke(statusColor.opacity(0.24), lineWidth: 1)
         )
-        .shadow(color: status.themeColor.opacity(0.14), radius: 10, x: 0, y: 6)
+        .shadow(color: statusColor.opacity(0.16), radius: 10, x: 0, y: 6)
         .dropDestination(for: TaskDragPayload.self) { items, _ in
             return handleDrop(items: items, into: status)
         }
@@ -388,25 +394,27 @@ struct KanbanBoardDetailView: View {
                     .frame(width: 260)
                     .scaleEffect(1.03)
                     .rotationEffect(.degrees(2))
-                    .shadow(color: task.status.themeColor.opacity(0.34), radius: 14, x: 0, y: 10)
+                    .shadow(color: themeStore.statusColor(for: task.status).opacity(0.34), radius: 14, x: 0, y: 10)
             }
             .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     @ViewBuilder
     private func taskCardSurface(task: TaskItem, isPreview: Bool) -> some View {
+        let statusColor = themeStore.statusColor(for: task.status)
+
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
                 Text(task.title)
                     .font(KanbanTheme.displayFont(size: 20))
-                    .foregroundStyle(KanbanTheme.ink)
+                    .foregroundStyle(themeStore.textPrimary)
                 Spacer()
                 if task.status == .todo && !isPreview {
                     Button {
                         beginEditTask(task)
                     } label: {
                         Image(systemName: "square.and.pencil")
-                            .foregroundStyle(task.status.themeColor)
+                            .foregroundStyle(statusColor)
                     }
                     .buttonStyle(.plain)
                     .help("Edit Task Details")
@@ -418,14 +426,14 @@ struct KanbanBoardDetailView: View {
             if task.status == .todo && !task.details.isEmpty {
                 Text(task.details)
                     .font(.caption)
-                    .foregroundStyle(KanbanTheme.ink.opacity(0.7))
+                    .foregroundStyle(themeStore.textSecondary)
                     .lineLimit(3)
             }
 
             if let lastAgentMessage = task.lastAgentMessage, !lastAgentMessage.isEmpty {
                 Text(lastAgentMessage)
                     .font(.caption)
-                    .foregroundStyle(KanbanTheme.ink.opacity(0.7))
+                    .foregroundStyle(themeStore.textSecondary)
                     .lineLimit(2)
             }
         }
@@ -433,27 +441,29 @@ struct KanbanBoardDetailView: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: KanbanTheme.cardCornerRadius, style: .continuous)
-                .fill(.white.opacity(0.95))
+                .fill(themeStore.dialogGradient)
         )
         .overlay(
             RoundedRectangle(cornerRadius: KanbanTheme.cardCornerRadius, style: .continuous)
-                .stroke(task.status.themeColor.opacity(0.35), lineWidth: 1)
+                .stroke(statusColor.opacity(0.35), lineWidth: 1)
         )
-        .shadow(color: task.status.themeColor.opacity(0.16), radius: 8, x: 0, y: 4)
+        .shadow(color: statusColor.opacity(0.16), radius: 8, x: 0, y: 4)
     }
 
     @ViewBuilder
     private func taskStatusTag(for status: TaskStatus) -> some View {
+        let statusColor = themeStore.statusColor(for: status)
+
         HStack(spacing: 6) {
             Image(systemName: status.symbolName)
                 .font(.caption.weight(.bold))
             Text(status.displayTitle)
                 .font(.caption.weight(.bold))
         }
-        .foregroundStyle(status.themeColor)
+        .foregroundStyle(statusColor)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(status.themeColor.opacity(0.16), in: Capsule())
+        .background(statusColor.opacity(0.16), in: Capsule())
     }
 
     private func tasks(for status: TaskStatus) -> [TaskItem] {
@@ -828,7 +838,7 @@ struct KanbanBoardDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(task.title)
                     .font(KanbanTheme.displayFont(size: 28))
-                    .foregroundStyle(KanbanTheme.ink)
+                    .foregroundStyle(themeStore.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 6) {
@@ -837,10 +847,10 @@ struct KanbanBoardDetailView: View {
                     Text(task.statusTitle)
                         .font(.caption.weight(.bold))
                 }
-                .foregroundStyle(task.status.themeColor)
+                .foregroundStyle(themeStore.statusColor(for: task.status))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(task.status.themeColor.opacity(0.16), in: Capsule())
+                .background(themeStore.statusColor(for: task.status).opacity(0.16), in: Capsule())
             }
         }
 
@@ -857,7 +867,7 @@ struct KanbanBoardDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(KanbanTheme.displayFont(size: 24))
-                .foregroundStyle(KanbanTheme.ink)
+                .foregroundStyle(themeStore.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             content()
@@ -867,11 +877,11 @@ struct KanbanBoardDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.white.opacity(0.78))
+                .fill(themeStore.dialogGradient)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(KanbanTheme.ink.opacity(0.12))
+                .stroke(themeStore.panelStrokeColor)
         )
     }
 
@@ -901,18 +911,18 @@ struct KanbanBoardDetailView: View {
         ScrollView {
             Text(text)
                 .font(.body)
-                .foregroundStyle(KanbanTheme.ink)
+                .foregroundStyle(themeStore.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .padding(10)
         }
         .frame(minHeight: minHeight, maxHeight: 280)
-        .background(.white.opacity(0.85))
+        .background(themeStore.dialogGradient)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(KanbanTheme.ink.opacity(0.14))
+                .stroke(themeStore.panelStrokeColor)
         )
     }
 
@@ -920,14 +930,14 @@ struct KanbanBoardDetailView: View {
     private func responseEditor(text: Binding<String>, minHeight: CGFloat) -> some View {
         TextEditor(text: text)
             .font(.body)
-            .foregroundStyle(KanbanTheme.ink)
+            .foregroundStyle(themeStore.textPrimary)
             .frame(minHeight: minHeight, maxHeight: 220)
             .padding(6)
-            .background(.white.opacity(0.88))
+            .background(themeStore.dialogGradient)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(KanbanTheme.ink.opacity(0.14))
+                    .stroke(themeStore.panelStrokeColor)
             )
     }
 

@@ -10,6 +10,8 @@ import SwiftData
 
 @main
 struct AIKanbanApp: App {
+    @StateObject private var themeStore = ThemeStore()
+
     var sharedModelContainer: ModelContainer = {
         let schema = Schema([
             Board.self,
@@ -28,6 +30,7 @@ struct AIKanbanApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environmentObject(themeStore)
         }
         .modelContainer(sharedModelContainer)
     }

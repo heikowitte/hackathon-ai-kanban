@@ -11,6 +11,7 @@ import SwiftData
 
 struct ContentView: View {
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var themeStore: ThemeStore
     @Query(sort: \Board.name) private var boards: [Board]
     @State private var selectedBoardID: UUID?
     @State private var isShowingCreateBoardDialog = false
@@ -23,6 +24,7 @@ struct ContentView: View {
     @State private var renameBoardName = ""
     @State private var isShowingDeleteBoardConfirmation = false
     @State private var boardPendingDeleteID: UUID?
+    @State private var isShowingThemeSettingsDialog = false
 
     var body: some View {
         NavigationSplitView {
@@ -46,7 +48,7 @@ struct ContentView: View {
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
-            .background(KanbanTheme.sidebarBackground)
+            .background(themeStore.sidebarBackground)
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
             .toolbar {
                 ToolbarItem {
@@ -54,6 +56,13 @@ struct ContentView: View {
                         isShowingCreateBoardDialog = true
                     } label: {
                         Label("New Board", systemImage: "plus")
+                    }
+                }
+                ToolbarItem {
+                    Button {
+                        isShowingThemeSettingsDialog = true
+                    } label: {
+                        Label("Theme", systemImage: "paintpalette")
                     }
                 }
             }
@@ -67,21 +76,24 @@ struct ContentView: View {
                 VStack(spacing: 12) {
                     Image(systemName: "rectangle.stack.badge.plus")
                         .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(themeStore.statusColor(for: .done))
 
                     Text("Select a board")
                         .font(KanbanTheme.displayFont(size: 34))
-                        .foregroundStyle(KanbanTheme.ink)
+                        .foregroundStyle(themeStore.textPrimary)
 
-                    Text("Create one to start moving tasks across your neon workflow.")
+                    Text("Create one to start moving tasks across your workflow.")
                         .font(.body)
-                        .foregroundStyle(KanbanTheme.ink.opacity(0.62))
+                        .foregroundStyle(themeStore.textSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(KanbanTheme.boardBackground)
+                .background(themeStore.boardBackground)
             }
         }
-        .background(KanbanTheme.appBackground.ignoresSafeArea())
+        .background(themeStore.appBackground.ignoresSafeArea())
+        .sheet(isPresented: $isShowingThemeSettingsDialog) {
+            ThemeSettingsDialogView()
+        }
         .sheet(isPresented: $isShowingCreateBoardDialog) {
             NavigationStack {
                 Form {
@@ -99,6 +111,8 @@ struct ContentView: View {
                             .textSelection(.enabled)
                     }
                 }
+                .scrollContentBackground(.hidden)
+                .background(themeStore.dialogGradient)
                 .padding()
                 .navigationTitle("Create Board")
                 .toolbar {
@@ -122,6 +136,8 @@ struct ContentView: View {
                 Form {
                     TextField("Board name", text: $renameBoardName)
                 }
+                .scrollContentBackground(.hidden)
+                .background(themeStore.dialogGradient)
                 .padding()
                 .navigationTitle("Rename Board")
                 .toolbar {
@@ -219,17 +235,20 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(board.name)
                     .font(KanbanTheme.displayFont(size: 19))
-                    .foregroundStyle(KanbanTheme.ink)
+                    .foregroundStyle(themeStore.textPrimary)
                 Text("\(board.tasks.count) task(s)")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(KanbanTheme.ink.opacity(0.7))
+                    .foregroundStyle(themeStore.textSecondary)
             }
         }
         .padding(.vertical, 6)
     }
 
     private func boardAccent(for board: Board) -> Color {
-        board.tasks.first(where: { $0.status != .done })?.status.themeColor ?? TaskStatus.done.themeColor
+        if let firstOpenTask = board.tasks.first(where: { $0.status != .done }) {
+            return themeStore.statusColor(for: firstOpenTask.status)
+        }
+        return themeStore.statusColor(for: .done)
     }
 
     private func createBoard() {
@@ -327,5 +346,6 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+        .environmentObject(ThemeStore())
         .modelContainer(for: [Board.self, TaskItem.self, LogEntry.self], inMemory: true)
 }
