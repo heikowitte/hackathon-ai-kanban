@@ -87,6 +87,30 @@ extension TaskItem {
     }
 
     @MainActor
+    static func respondToAgent(
+        _ response: String,
+        for task: TaskItem,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        guard task.status == .inProgress || task.status == .needsFeedback else { return false }
+        guard task.processIdentifier == nil else { return false }
+
+        let trimmedResponse = response.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedResponse.isEmpty else { return false }
+
+        guard task.sessionId?.isEmpty == false else {
+            try markSessionMissingOrInvalid(for: task, modelContext: modelContext)
+            return false
+        }
+
+        _ = try LogEntry.append(to: task, role: .user, text: trimmedResponse, modelContext: modelContext)
+        task.status = .inProgress
+        task.updatedAt = Date()
+        try modelContext.save()
+        return true
+    }
+
+    @MainActor
     static func approve(
         _ task: TaskItem,
         modelContext: ModelContext
@@ -154,10 +178,12 @@ extension TaskItem {
             }
 
         case .needsFeedback:
-            guard task.status == .inProgress else { return false }
-            task.status = .needsFeedback
-            task.lastAgentMessage = event.message
+            guard task.status == .inProgress || task.status == .needsFeedback else { return false }
+            if task.status == .inProgress {
+                task.status = .needsFeedback
+            }
             if let message = event.message, !message.isEmpty {
+                task.lastAgentMessage = mergedAgentMessage(existing: task.lastAgentMessage, newMessage: message)
                 try appendLogWithoutSaving(to: task, role: .agent, text: message, modelContext: modelContext)
             }
             didChange = true
@@ -277,6 +303,28 @@ extension TaskItem {
     ) throws {
         let entry = LogEntry(timestamp: Date(), role: role, text: text, task: task)
         modelContext.insert(entry)
+    }
+
+    private static func mergedAgentMessage(existing: String?, newMessage: String) -> String {
+        let normalizedNew = newMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedNew.isEmpty else {
+            return existing ?? ""
+        }
+
+        let normalizedExisting = existing?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !normalizedExisting.isEmpty else {
+            return normalizedNew
+        }
+
+        if normalizedExisting.contains(normalizedNew) {
+            return normalizedExisting
+        }
+
+        if normalizedNew.contains(normalizedExisting) {
+            return normalizedNew
+        }
+
+        return "\(normalizedExisting)\n\(normalizedNew)"
     }
 
     private static func nextClonedTitle(for originalTitle: String, existingTitles: [String]) -> String {

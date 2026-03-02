@@ -25,6 +25,16 @@ enum TaskExecutionAction {
     }
 
     @discardableResult
+    static func respondToAgent(
+        _ text: String,
+        taskID: UUID,
+        in board: Board,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        try respondToAgent(text, taskID: taskID, in: board, modelContext: modelContext, controller: defaultController)
+    }
+
+    @discardableResult
     static func requestChanges(
         _ text: String?,
         taskID: UUID,
@@ -67,6 +77,35 @@ enum TaskExecutionAction {
     ) throws -> Bool {
         guard let task = findTask(taskID: taskID, in: board) else { return false }
         let sent = try TaskItem.sendFeedback(text, for: task, modelContext: modelContext)
+        guard sent else { return false }
+
+        guard let sessionID = task.sessionId, !sessionID.isEmpty else {
+            try TaskItem.markSessionMissingOrInvalid(for: task, modelContext: modelContext)
+            return false
+        }
+
+        launchRun(
+            task: task,
+            board: board,
+            prompt: makePrompt(for: task, userInput: text),
+            sessionID: sessionID,
+            modelContext: modelContext,
+            controller: controller
+        )
+
+        return true
+    }
+
+    @discardableResult
+    static func respondToAgent(
+        _ text: String,
+        taskID: UUID,
+        in board: Board,
+        modelContext: ModelContext,
+        controller: AgentProcessControlling
+    ) throws -> Bool {
+        guard let task = findTask(taskID: taskID, in: board) else { return false }
+        let sent = try TaskItem.respondToAgent(text, for: task, modelContext: modelContext)
         guard sent else { return false }
 
         guard let sessionID = task.sessionId, !sessionID.isEmpty else {

@@ -191,6 +191,30 @@ struct AIKanbanTests {
     }
 
     @MainActor
+    @Test func respondToAgentRequiresIdleInProgressTaskWithSession() throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Respond", folderBookmark: Data(), modelContext: context)
+        let task = try TaskItem.create(title: "T-Respond", details: "D", board: board, modelContext: context)
+        task.status = .inProgress
+        task.sessionId = "session-1"
+        task.processIdentifier = 123
+        try context.save()
+
+        let blocked = try TaskItem.respondToAgent("Need answer", for: task, modelContext: context)
+        #expect(!blocked)
+        #expect(task.logs.isEmpty)
+
+        task.processIdentifier = nil
+        try context.save()
+        let sent = try TaskItem.respondToAgent("Need answer", for: task, modelContext: context)
+        #expect(sent)
+        #expect(task.status == .inProgress)
+        #expect(task.logs.last?.role == .user)
+        #expect(task.logs.last?.text == "Need answer")
+    }
+
+    @MainActor
     @Test func kanbanDropAcceptanceRules() {
         #expect(KanbanDropAction.canDrop(from: .todo, to: .inProgress))
         #expect(KanbanDropAction.canDrop(from: .needsReview, to: .done))
@@ -285,6 +309,21 @@ struct AIKanbanTests {
         let unknownApplied = try TaskItem.applyAgentEvent(unknownEvent, to: task, modelContext: context)
         #expect(unknownApplied)
         #expect(task.logs.contains { $0.role == .system && $0.text.contains("Unknown agent event kind") })
+
+        task.status = .inProgress
+        task.lastAgentMessage = nil
+        try context.save()
+        let reasonJSON = #"{"kind":"needsFeedback","message":"Reason: Missing filename"}"#
+        let reasonEvent = try JSONDecoder().decode(AgentEvent.self, from: Data(reasonJSON.utf8))
+        let reasonApplied = try TaskItem.applyAgentEvent(reasonEvent, to: task, modelContext: context)
+        #expect(reasonApplied)
+        #expect(task.status == .needsFeedback)
+
+        let followupJSON = #"{"kind":"needsFeedback","message":"Need file name and relative path."}"#
+        let followupEvent = try JSONDecoder().decode(AgentEvent.self, from: Data(followupJSON.utf8))
+        let followupApplied = try TaskItem.applyAgentEvent(followupEvent, to: task, modelContext: context)
+        #expect(followupApplied)
+        #expect(task.lastAgentMessage == "Reason: Missing filename\nNeed file name and relative path.")
     }
 
     @MainActor
@@ -335,6 +374,30 @@ struct AIKanbanTests {
 
         #expect(result.events.isEmpty)
         #expect(result.invalidEventLines == ["not-json"])
+    }
+
+    @Test func codexJSONMapperParsesConcatenatedNeedsFeedbackEvents() {
+        var mapper = CodexJSONEventMapper()
+        let line = #"{"type":"response.output_text.delta","delta":"{\"type\":\"needsFeedback\",\"reason\":\"Missing filename or path to create new file. Please specify.\"}{\"kind\":\"needsFeedback\",\"message\":\"Need file name and relative path to create the new file.\"}\n"}"#
+        let result = mapper.consumeCodexEnvelopeLine(line)
+
+        #expect(result.invalidEventLines.isEmpty)
+        #expect(result.events.count == 2)
+        #expect(result.events[0].kind == .needsFeedback)
+        #expect(result.events[0].message == "Reason: Missing filename or path to create new file. Please specify.")
+        #expect(result.events[1].kind == .needsFeedback)
+        #expect(result.events[1].message == "Need file name and relative path to create the new file.")
+    }
+
+    @Test func codexJSONMapperParsesPrefixedTextBeforeJSONEvent() {
+        var mapper = CodexJSONEventMapper()
+        let line = #"{"type":"response.output_text.delta","delta":"**Preparing filename prompt**{\"kind\":\"log\",\"message\":\"Ready to write the file.\"}\n"}"#
+        let result = mapper.consumeCodexEnvelopeLine(line)
+
+        #expect(result.invalidEventLines.isEmpty)
+        #expect(result.events.count == 1)
+        #expect(result.events[0].kind == .log)
+        #expect(result.events[0].message == "Ready to write the file.")
     }
 
     @MainActor
@@ -436,6 +499,33 @@ struct AIKanbanTests {
     }
 
     @MainActor
+    @Test func respondToAgentLaunchesWithExistingSessionID() async throws {
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+        let board = try Board.create(name: "Exec5", folderBookmark: Data([0x0E]), modelContext: context)
+        let task = try TaskItem.create(title: "Run task", details: "Do work", board: board, modelContext: context)
+        task.status = .inProgress
+        task.sessionId = "session-xyz"
+        task.processIdentifier = nil
+        try context.save()
+        let controller = StubController(events: [.processStarted(pid: 55)], shouldLaunch: true)
+
+        let sent = try TaskExecutionAction.respondToAgent(
+            "Please continue with this change.",
+            taskID: task.id,
+            in: board,
+            modelContext: context,
+            controller: controller
+        )
+        #expect(sent)
+
+        await controller.waitForLaunches(1)
+        let launchSessionID = await controller.lastRequestSessionID()
+        #expect(launchSessionID == "session-xyz")
+        #expect(task.status == .inProgress)
+    }
+
+    @MainActor
     private func makeInMemoryContainer() throws -> ModelContainer {
         let schema = Schema([Board.self, TaskItem.self, LogEntry.self])
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
@@ -445,6 +535,7 @@ struct AIKanbanTests {
 
 private actor StubController: AgentProcessControlling {
     private(set) var launchCount = 0
+    private var requests: [AgentRunRequest] = []
     private let events: [AgentControllerEvent]
     private let shouldLaunch: Bool
 
@@ -458,6 +549,7 @@ private actor StubController: AgentProcessControlling {
         eventHandler: @escaping (AgentControllerEvent) -> Void
     ) async throws -> Bool {
         launchCount += 1
+        requests.append(request)
         for event in events {
             eventHandler(event)
         }
@@ -468,6 +560,10 @@ private actor StubController: AgentProcessControlling {
         while launchCount < expected {
             await Task.yield()
         }
+    }
+
+    func lastRequestSessionID() -> String? {
+        requests.last?.sessionID
     }
 }
 

@@ -41,12 +41,11 @@ struct CodexJSONEventMapper {
             return CodexJSONMappingResult(events: [], invalidEventLines: [], sessionID: nil)
         }
 
-        guard let data = pending.data(using: .utf8),
-              let event = try? decoder.decode(AgentEvent.self, from: data) else {
+        guard let events = parseCandidateEvents(from: pending) else {
             return CodexJSONMappingResult(events: [], invalidEventLines: [pending], sessionID: nil)
         }
 
-        return CodexJSONMappingResult(events: [event], invalidEventLines: [], sessionID: nil)
+        return CodexJSONMappingResult(events: events, invalidEventLines: [], sessionID: nil)
     }
 
     private func extractSessionID(from json: Any) -> String? {
@@ -101,16 +100,125 @@ struct CodexJSONEventMapper {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
 
-            guard let data = trimmed.data(using: .utf8),
-                  let event = try? decoder.decode(AgentEvent.self, from: data) else {
+            guard let parsedEvents = parseCandidateEvents(from: trimmed) else {
                 invalidLines.append(trimmed)
                 continue
             }
 
-            events.append(event)
+            events.append(contentsOf: parsedEvents)
         }
 
         return (events, invalidLines)
+    }
+
+    private func parseCandidateEvents(from line: String) -> [AgentEvent]? {
+        if let event = decodeEvent(from: line) {
+            return [event]
+        }
+
+        guard let jsonObjects = splitJSONObjectStream(from: line) else {
+            return nil
+        }
+
+        var events: [AgentEvent] = []
+        events.reserveCapacity(jsonObjects.count)
+
+        for jsonObject in jsonObjects {
+            guard let event = decodeEvent(from: jsonObject) else {
+                return nil
+            }
+            events.append(event)
+        }
+
+        return events.isEmpty ? nil : events
+    }
+
+    private func decodeEvent(from jsonLine: String) -> AgentEvent? {
+        guard let data = jsonLine.data(using: .utf8) else { return nil }
+
+        if let event = try? decoder.decode(AgentEvent.self, from: data) {
+            return event
+        }
+
+        guard let fallback = try? decoder.decode(LegacyAgentEvent.self, from: data) else {
+            return nil
+        }
+
+        let normalizedMessage = normalizeMessage(message: fallback.message, reason: fallback.reason)
+        return AgentEvent(
+            kind: AgentEventKind(rawValueOrUnknown: fallback.type),
+            rawKind: fallback.type,
+            message: normalizedMessage,
+            sessionId: fallback.sessionId,
+            paths: fallback.paths
+        )
+    }
+
+    private func normalizeMessage(message: String?, reason: String?) -> String? {
+        let normalizedMessage = message?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedReason = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let normalizedMessage, !normalizedMessage.isEmpty,
+           let normalizedReason, !normalizedReason.isEmpty {
+            if normalizedMessage == normalizedReason {
+                return normalizedMessage
+            }
+            return "\(normalizedMessage)\nReason: \(normalizedReason)"
+        }
+
+        if let normalizedMessage, !normalizedMessage.isEmpty {
+            return normalizedMessage
+        }
+
+        if let normalizedReason, !normalizedReason.isEmpty {
+            return "Reason: \(normalizedReason)"
+        }
+
+        return nil
+    }
+
+    private func splitJSONObjectStream(from line: String) -> [String]? {
+        var objects: [String] = []
+        var objectStart: String.Index?
+        var depth = 0
+        var isInString = false
+        var isEscaping = false
+
+        var index = line.startIndex
+        while index < line.endIndex {
+            let character = line[index]
+
+            if isInString {
+                if isEscaping {
+                    isEscaping = false
+                } else if character == "\\" {
+                    isEscaping = true
+                } else if character == "\"" {
+                    isInString = false
+                }
+            } else {
+                if character == "\"" && depth > 0 {
+                    isInString = true
+                } else if character == "{" {
+                    if depth == 0 {
+                        objectStart = index
+                    }
+                    depth += 1
+                } else if character == "}" {
+                    guard depth > 0 else { return nil }
+                    depth -= 1
+                    if depth == 0, let objectStart {
+                        let nextIndex = line.index(after: index)
+                        objects.append(String(line[objectStart..<nextIndex]))
+                    }
+                }
+            }
+
+            index = line.index(after: index)
+        }
+
+        guard !isInString, depth == 0 else { return nil }
+        return objects.isEmpty ? nil : objects
     }
 }
 
@@ -118,4 +226,12 @@ struct CodexJSONMappingResult {
     let events: [AgentEvent]
     let invalidEventLines: [String]
     let sessionID: String?
+}
+
+private struct LegacyAgentEvent: Decodable {
+    let type: String
+    let message: String?
+    let reason: String?
+    let sessionId: String?
+    let paths: [String]?
 }

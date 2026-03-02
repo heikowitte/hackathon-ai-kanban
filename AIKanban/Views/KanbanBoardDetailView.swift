@@ -11,6 +11,10 @@ struct KanbanBoardDetailView: View {
     @State private var taskBeingEditedID: UUID?
     @State private var editedTaskDetails = ""
     @State private var taskCreationErrorMessage: String?
+    @State private var isShowingAgentResponseDialog = false
+    @State private var taskAwaitingAgentResponseID: UUID?
+    @State private var agentResponseText = ""
+    @State private var agentResponseErrorMessage: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -89,6 +93,46 @@ struct KanbanBoardDetailView: View {
             }
             .frame(minWidth: 540, minHeight: 320)
         }
+        .sheet(isPresented: $isShowingAgentResponseDialog) {
+            NavigationStack {
+                Form {
+                    if let taskAwaitingAgentResponse {
+                        Section("Task") {
+                            Text(taskAwaitingAgentResponse.title)
+                        }
+                    }
+
+                    Section("Agent Question") {
+                        ScrollView {
+                            Text(agentQuestionForSelectedTask)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
+                        }
+                        .frame(minHeight: 160)
+                    }
+
+                    Section("Your Response") {
+                        TextEditor(text: $agentResponseText)
+                            .frame(minHeight: 160)
+                    }
+                }
+                .navigationTitle("Respond to Agent")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") {
+                            resetAgentResponseForm()
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Send") {
+                            sendAgentResponse()
+                        }
+                        .disabled(!canSendAgentResponse)
+                    }
+                }
+            }
+            .frame(minWidth: 620, minHeight: 420)
+        }
         .alert("Could Not Create Task", isPresented: Binding(
             get: { taskCreationErrorMessage != nil },
             set: { isPresented in
@@ -100,6 +144,18 @@ struct KanbanBoardDetailView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(taskCreationErrorMessage ?? "Unknown error")
+        }
+        .alert("Could Not Send Response", isPresented: Binding(
+            get: { agentResponseErrorMessage != nil },
+            set: { isPresented in
+                if !isPresented {
+                    agentResponseErrorMessage = nil
+                }
+            }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(agentResponseErrorMessage ?? "Unknown error")
         }
     }
 
@@ -199,6 +255,10 @@ struct KanbanBoardDetailView: View {
                 cloneTaskInstructions(task)
             }
         }
+        .onTapGesture(count: 2) {
+            guard task.status == .needsFeedback else { return }
+            beginAgentResponse(for: task)
+        }
         .draggable(TaskDragPayload(taskID: task.id, sourceStatus: task.status))
     }
 
@@ -248,6 +308,25 @@ struct KanbanBoardDetailView: View {
         guard taskBeingEdited.status == .todo else { return false }
         let trimmedDetails = editedTaskDetails.trimmingCharacters(in: .whitespacesAndNewlines)
         return !trimmedDetails.isEmpty && trimmedDetails != taskBeingEdited.details
+    }
+
+    private var taskAwaitingAgentResponse: TaskItem? {
+        guard let taskAwaitingAgentResponseID else { return nil }
+        return board.tasks.first(where: { $0.id == taskAwaitingAgentResponseID })
+    }
+
+    private var canSendAgentResponse: Bool {
+        guard let taskAwaitingAgentResponse else { return false }
+        guard taskAwaitingAgentResponse.status == .needsFeedback else { return false }
+        guard taskAwaitingAgentResponse.processIdentifier == nil else { return false }
+        guard taskAwaitingAgentResponse.sessionId?.isEmpty == false else { return false }
+        let trimmedResponse = agentResponseText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmedResponse.isEmpty
+    }
+
+    private var agentQuestionForSelectedTask: String {
+        guard let taskAwaitingAgentResponse else { return "No task selected." }
+        return latestAgentQuestion(for: taskAwaitingAgentResponse)
     }
 
     private func createTask() {
@@ -300,6 +379,61 @@ struct KanbanBoardDetailView: View {
         editedTaskDetails = ""
         taskBeingEditedID = nil
         isShowingEditTaskDialog = false
+    }
+
+    private func beginAgentResponse(for task: TaskItem) {
+        guard task.status == .needsFeedback else { return }
+        taskAwaitingAgentResponseID = task.id
+        agentResponseText = ""
+        isShowingAgentResponseDialog = true
+    }
+
+    private func sendAgentResponse() {
+        guard let taskAwaitingAgentResponse else { return }
+        let trimmedResponse = agentResponseText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedResponse.isEmpty else { return }
+
+        do {
+            let sent = try TaskExecutionAction.respondToAgent(
+                trimmedResponse,
+                taskID: taskAwaitingAgentResponse.id,
+                in: board,
+                modelContext: modelContext
+            )
+
+            if sent {
+                resetAgentResponseForm()
+            } else {
+                agentResponseErrorMessage = "Unable to send the response for this task."
+            }
+        } catch {
+            agentResponseErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func resetAgentResponseForm() {
+        agentResponseText = ""
+        taskAwaitingAgentResponseID = nil
+        isShowingAgentResponseDialog = false
+    }
+
+    private func latestAgentQuestion(for task: TaskItem) -> String {
+        let latestMessage = task.lastAgentMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let latestMessage, !latestMessage.isEmpty {
+            return latestMessage
+        }
+
+        let latestAgentLog = task.logs
+            .filter { $0.role == .agent }
+            .sorted { $0.timestamp > $1.timestamp }
+            .first?.text
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let latestAgentLog, !latestAgentLog.isEmpty {
+            return latestAgentLog
+        }
+
+        return "The agent has not asked a question yet."
     }
 
     private func cloneTaskInstructions(_ task: TaskItem) {

@@ -152,11 +152,11 @@ actor AgentProcessController: AgentProcessControlling {
                 "exec",
                 "--sandbox",
                 "workspace-write",
-                "resume",
                 "--json",
                 "--skip-git-repo-check",
                 "-C",
                 boardFolderURL.path(percentEncoded: false),
+                "resume",
                 sessionID,
                 request.prompt,
             ]
