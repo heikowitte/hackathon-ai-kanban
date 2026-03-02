@@ -33,6 +33,8 @@ struct KanbanBoardDetailView: View {
     @State private var taskDetailsDialogData: LoadedTaskDialogData?
     @State private var isLoadingTaskDetailsDialogData = false
     @State private var taskDetailsDialogLoadError: String?
+    @State private var draggedSourceStatus: TaskStatus?
+    @State private var hoveredDropStatus: TaskStatus?
 
     var body: some View {
         ZStack {
@@ -139,18 +141,22 @@ struct KanbanBoardDetailView: View {
                     dialogTabPicker(selection: $editTaskDialogTab)
 
                     if editTaskDialogTab == .details {
-                        Form {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
                             if let taskBeingEdited {
-                                Section("Task") {
-                                    Text(taskBeingEdited.title)
-                                }
+                                    dialogSection("Task") {
+                                        Text(taskBeingEdited.title)
+                                            .font(.title3.weight(.semibold))
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
                             }
 
-                            Section("Details") {
-                                TextEditor(text: $editedTaskDetails)
-                                    .scrollContentBackground(.hidden)
-                                    .frame(minHeight: 180)
+                                dialogSection("Details") {
+                                    responseEditor(text: $editedTaskDetails, minHeight: 180)
+                                }
                             }
+                            .padding(.horizontal, 2)
                         }
                     } else {
                         conversationHistoryView(
@@ -479,6 +485,12 @@ struct KanbanBoardDetailView: View {
         .shadow(color: statusColor.opacity(0.16), radius: 10, x: 0, y: 6)
         .dropDestination(for: TaskDragPayload.self) { items, _ in
             return handleDrop(items: items, into: status)
+        } isTargeted: { isTargeted in
+            if isTargeted {
+                hoveredDropStatus = status
+            } else if hoveredDropStatus == status {
+                hoveredDropStatus = nil
+            }
         }
     }
 
@@ -500,20 +512,41 @@ struct KanbanBoardDetailView: View {
                 }
             }
             .draggable(TaskDragPayload(taskID: task.id, sourceStatus: task.status)) {
-                taskCardSurface(task: task, isPreview: true)
+                taskCardSurface(
+                    task: task,
+                    isPreview: true,
+                    dragFeedback: dragFeedback(for: task.status)
+                )
                     .frame(width: 260)
                     .scaleEffect(1.03)
                     .rotationEffect(.degrees(2))
                     .shadow(color: themeStore.statusColor(for: task.status).opacity(0.34), radius: 14, x: 0, y: 10)
             }
+            .onLongPressGesture(minimumDuration: 0.08, maximumDistance: 24, pressing: { isPressing in
+                if isPressing {
+                    draggedSourceStatus = task.status
+                } else if hoveredDropStatus == nil {
+                    draggedSourceStatus = nil
+                }
+            }, perform: {})
             .transition(.move(edge: .top).combined(with: .opacity))
     }
 
-    @ViewBuilder
-    private func taskCardSurface(task: TaskItem, isPreview: Bool) -> some View {
+    private func taskCardSurface(task: TaskItem, isPreview: Bool, dragFeedback: DragFeedback? = nil) -> some View {
         let statusColor = themeStore.statusColor(for: task.status)
+        let cardFill: AnyShapeStyle
+        if isPreview, let dragFeedback {
+            switch dragFeedback {
+            case .validDrop:
+                cardFill = AnyShapeStyle(themeStore.statusColor(for: .inProgress).opacity(0.28))
+            case .invalidDrop:
+                cardFill = AnyShapeStyle(Color.red.opacity(0.24))
+            }
+        } else {
+            cardFill = AnyShapeStyle(themeStore.dialogGradient)
+        }
 
-        VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
                 Text(task.title)
                     .font(KanbanTheme.displayFont(size: 20))
@@ -551,7 +584,7 @@ struct KanbanBoardDetailView: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: KanbanTheme.cardCornerRadius, style: .continuous)
-                .fill(themeStore.dialogGradient)
+                .fill(cardFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: KanbanTheme.cardCornerRadius, style: .continuous)
@@ -583,6 +616,11 @@ struct KanbanBoardDetailView: View {
     }
 
     private func handleDrop(items: [TaskDragPayload], into targetStatus: TaskStatus) -> Bool {
+        defer {
+            hoveredDropStatus = nil
+            draggedSourceStatus = nil
+        }
+
         var acceptedAny = false
 
         for item in items {
@@ -605,6 +643,11 @@ struct KanbanBoardDetailView: View {
         }
 
         return acceptedAny
+    }
+
+    private func dragFeedback(for sourceStatus: TaskStatus) -> DragFeedback? {
+        guard let hoveredDropStatus else { return nil }
+        return KanbanDropAction.canDrop(from: sourceStatus, to: hoveredDropStatus) ? .validDrop : .invalidDrop
     }
 
     private var canCreateTask: Bool {
@@ -1198,6 +1241,11 @@ struct KanbanBoardDetailView: View {
             taskCreationErrorMessage = error.localizedDescription
         }
     }
+}
+
+private enum DragFeedback {
+    case validDrop
+    case invalidDrop
 }
 
 private struct TaskDialogSelection: Identifiable {
