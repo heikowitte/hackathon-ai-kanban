@@ -15,7 +15,6 @@ struct ContentView: View {
     @Query(sort: \Board.name) private var boards: [Board]
     @State private var selectedBoardID: UUID?
     @State private var isShowingCreateBoardDialog = false
-    @State private var createBoardDialogTab: ContentDialogTab = .details
     @State private var newBoardName = ""
     @State private var selectedBoardFolderURL: URL?
     @State private var creationErrorMessage: String?
@@ -98,27 +97,19 @@ struct ContentView: View {
         }
         .sheet(isPresented: $isShowingCreateBoardDialog) {
             NavigationStack {
-                VStack(spacing: 12) {
-                    dialogTabPicker(selection: $createBoardDialogTab)
+                Form {
+                    TextField("Board name", text: $newBoardName)
 
-                    if createBoardDialogTab == .details {
-                        Form {
-                            TextField("Board name", text: $newBoardName)
-
-                            Section("Folder") {
-                                Button("Choose Folder") {
-                                    pickBoardFolder()
-                                }
-
-                                Text(selectedBoardFolderURL?.path(percentEncoded: false) ?? "No folder selected")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                                    .textSelection(.enabled)
-                            }
+                    Section("Folder") {
+                        Button("Choose Folder") {
+                            pickBoardFolder()
                         }
-                    } else {
-                        boardDialogHistoryPlaceholder()
+
+                        Text(selectedBoardFolderURL?.path(percentEncoded: false) ?? "No folder selected")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -308,7 +299,6 @@ struct ContentView: View {
     private func resetCreateBoardForm() {
         newBoardName = ""
         selectedBoardFolderURL = nil
-        createBoardDialogTab = .details
         isShowingCreateBoardDialog = false
     }
 
