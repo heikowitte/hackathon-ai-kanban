@@ -68,6 +68,30 @@ extension TaskItem {
     }
 
     @MainActor
+    static func updateDraft(
+        title: String,
+        details: String,
+        for task: TaskItem,
+        modelContext: ModelContext
+    ) throws -> Bool {
+        guard task.status == .todo else { return false }
+
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty, !trimmedDetails.isEmpty else { return false }
+
+        let hasTitleChange = task.title != trimmedTitle
+        let hasDetailsChange = task.details != trimmedDetails
+        guard hasTitleChange || hasDetailsChange else { return false }
+
+        task.title = trimmedTitle
+        task.details = trimmedDetails
+        task.updatedAt = Date()
+        try modelContext.save()
+        return true
+    }
+
+    @MainActor
     static func sendFeedback(
         _ feedback: String,
         for task: TaskItem,

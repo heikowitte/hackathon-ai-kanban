@@ -12,6 +12,7 @@ struct KanbanBoardDetailView: View {
     @State private var isShowingEditTaskDialog = false
     @State private var editTaskDialogTab: DialogTab = .details
     @State private var taskBeingEditedID: UUID?
+    @State private var editedTaskTitle = ""
     @State private var editedTaskDetails = ""
     @State private var taskCreationErrorMessage: String?
     @State private var agentResponseDialogSelection: TaskDialogSelection?
@@ -143,14 +144,11 @@ struct KanbanBoardDetailView: View {
                     if editTaskDialogTab == .details {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 14) {
-                            if let taskBeingEdited {
-                                    dialogSection("Task") {
-                                        Text(taskBeingEdited.title)
-                                            .font(.title3.weight(.semibold))
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .fixedSize(horizontal: false, vertical: true)
+                                if taskBeingEdited != nil {
+                                    dialogSection("Task Name") {
+                                        taskNameEditor(text: $editedTaskTitle)
                                     }
-                            }
+                                }
 
                                 dialogSection("Details") {
                                     responseEditor(text: $editedTaskDetails, minHeight: 180)
@@ -165,6 +163,7 @@ struct KanbanBoardDetailView: View {
                         )
                     }
                 }
+                .padding(16)
                 .scrollContentBackground(.hidden)
                 .background(themeStore.dialogGradient)
                 .navigationTitle("Edit Task Details")
@@ -663,8 +662,10 @@ struct KanbanBoardDetailView: View {
     private var canSaveTaskDetails: Bool {
         guard let taskBeingEdited else { return false }
         guard taskBeingEdited.status == .todo else { return false }
+        let trimmedTitle = editedTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDetails = editedTaskDetails.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !trimmedDetails.isEmpty && trimmedDetails != taskBeingEdited.details
+        guard !trimmedTitle.isEmpty, !trimmedDetails.isEmpty else { return false }
+        return trimmedTitle != taskBeingEdited.title || trimmedDetails != taskBeingEdited.details
     }
 
     private var taskBeingEditedConversationEntries: [ConversationEntry] {
@@ -724,6 +725,7 @@ struct KanbanBoardDetailView: View {
     private func beginEditTask(_ task: TaskItem) {
         guard task.status == .todo else { return }
         taskBeingEditedID = task.id
+        editedTaskTitle = task.title
         editedTaskDetails = task.details
         isShowingEditTaskDialog = true
     }
@@ -732,8 +734,9 @@ struct KanbanBoardDetailView: View {
         guard let taskBeingEdited else { return }
 
         do {
-            _ = try TaskItem.updateDetails(
-                editedTaskDetails,
+            _ = try TaskItem.updateDraft(
+                title: editedTaskTitle,
+                details: editedTaskDetails,
                 for: taskBeingEdited,
                 modelContext: modelContext
             )
@@ -744,6 +747,7 @@ struct KanbanBoardDetailView: View {
     }
 
     private func resetEditTaskForm() {
+        editedTaskTitle = ""
         editedTaskDetails = ""
         taskBeingEditedID = nil
         editTaskDialogTab = .details
@@ -1214,6 +1218,22 @@ struct KanbanBoardDetailView: View {
             .scrollContentBackground(.hidden)
             .frame(minHeight: minHeight, maxHeight: 220)
             .padding(6)
+            .background(themeStore.dialogGradient)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(themeStore.panelStrokeColor)
+            )
+    }
+
+    @ViewBuilder
+    private func taskNameEditor(text: Binding<String>) -> some View {
+        TextField("Task name", text: text)
+            .textFieldStyle(.plain)
+            .font(.body.weight(.medium))
+            .foregroundStyle(themeStore.textPrimary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .background(themeStore.dialogGradient)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
