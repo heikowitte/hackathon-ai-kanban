@@ -26,6 +26,38 @@ struct ContentView: View {
     @State private var boardPendingDeleteID: UUID?
     @State private var isShowingThemeSettingsDialog = false
 
+    private var isCyberpunk: Bool {
+        themeStore.selectedTheme == .cyberpunk
+    }
+
+    private var toolbarItemColor: Color {
+        isCyberpunk ? themeStore.statusColor(for: .todo) : themeStore.textPrimary
+    }
+
+    private var toolbarBackground: LinearGradient {
+        if isCyberpunk {
+            return LinearGradient(
+                colors: [
+                    themeStore.color(for: .appBackgroundStart).opacity(0.96),
+                    themeStore.statusColor(for: .done).opacity(0.18),
+                    themeStore.color(for: .appBackgroundEnd).opacity(0.94)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+
+        return LinearGradient(
+            colors: [
+                .white.opacity(0.72),
+                themeStore.color(for: .appBackgroundStart).opacity(0.42),
+                themeStore.color(for: .appBackgroundEnd).opacity(0.40)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
     var body: some View {
         NavigationSplitView {
             List(selection: $selectedBoardID) {
@@ -81,6 +113,7 @@ struct ContentView: View {
                     isShowingCreateBoardDialog = true
                 } label: {
                     Label("New Board", systemImage: "plus")
+                        .foregroundStyle(toolbarItemColor)
                 }
             }
             ToolbarItem(placement: .primaryAction) {
@@ -88,10 +121,15 @@ struct ContentView: View {
                     isShowingThemeSettingsDialog = true
                 } label: {
                     Image(systemName: "paintpalette")
+                        .foregroundStyle(toolbarItemColor)
                 }
                 .help("Theme Settings")
             }
         }
+        .tint(toolbarItemColor)
+        .toolbarBackground(.visible, for: .windowToolbar)
+        .toolbarBackground(toolbarBackground, for: .windowToolbar)
+        .toolbarColorScheme(isCyberpunk ? .dark : .light, for: .windowToolbar)
         .sheet(isPresented: $isShowingThemeSettingsDialog) {
             ThemeSettingsDialogView()
                 .presentationBackground(themeStore.dialogGradient)
